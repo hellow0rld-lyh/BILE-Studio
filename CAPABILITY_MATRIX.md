@@ -1,8 +1,8 @@
 # BILE Workbench Capability Matrix
 
-Status: Active working baseline  
-Product: bile-workbench  
-Baseline commit: 74994c2be61f0a4e1a81e708ab979f6bf4057f6b  
+Status: Active working baseline
+Product: bile-workbench
+Baseline commit: 74994c2be61f0a4e1a81e708ab979f6bf4057f6b
 Last audited: 2026-11-06
 
 This matrix separates what the current BILE Workbench source actually implements from the broader Reconstruction Animation Studio parity target. A research note, proposal, parser model, test fixture, or documentation claim is not automatically a user-accessible editing capability.
