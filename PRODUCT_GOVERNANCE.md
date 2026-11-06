@@ -30,6 +30,8 @@ The product may own:
 
 The product does not claim unrestricted BILE reconstruction. New element creation, arbitrary frame insertion/deletion, string-table reordering, unsupported fields and other explicitly experimental operations remain unavailable or NoGo until separately qualified. Spine support must be described according to its actual read-only/static/preview scope; do not market it as a general Spine editor.
 
+The canonical implementation/parity inventory is [CAPABILITY_MATRIX.md](CAPABILITY_MATRIX.md). It distinguishes shipped BILE Workbench features from Reconstruction parity targets and records migration evidence limits. Structural editing remains NoGo until the exact format semantics, Copy-on-Write behavior, reversible operation model, preservation invariants and independent candidate validation have been qualified.
+
 ## 3. Data, licensing and third-party boundaries
 
 - Source code and project-authored documentation are distributed under the repository's MIT license.
