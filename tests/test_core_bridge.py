@@ -35,6 +35,38 @@ class CoreBridgeTests(unittest.TestCase):
                 with self.assertRaises(CoreBridgeError):
                     client.probe()
 
+    def test_track_timeline_mouse_navigation_and_drag(self):
+        from PySide6.QtWidgets import QApplication
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from bile_workbench.ui_core_timeline import CoreTrackTimeline
+        app = QApplication.instance() or QApplication([])
+        view = CoreTrackTimeline()
+        view.resize(640, 220)
+        view.replace({"FrameCount": 65535, "Layers": [
+            {"Id": "body", "Name": "Body", "Keys": [{"Frame": 1, "Interpolate": True}]},
+            {"Id": "turret", "Name": "Turret", "Keys": [{"Frame": 0}]}
+        ]})
+        view.show()
+        app.processEvents()
+        try:
+            events = []
+            view.navigate.connect(lambda layer, frame: events.append(("navigate", layer, frame)))
+            view.move_key.connect(lambda layer, start, end: events.append(("move", layer, start, end)))
+            center = lambda row, col: view.visualRect(view.tracks.index(row, col)).center()
+            QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=center(1, 3))
+            self.assertEqual(events[-1], ("navigate", "turret", 3))
+            QTest.mousePress(view.viewport(), Qt.MouseButton.LeftButton, pos=center(0, 1))
+            QTest.mouseMove(view.viewport(), center(0, 4))
+            QTest.mouseRelease(view.viewport(), Qt.MouseButton.LeftButton, pos=center(0, 4))
+            self.assertEqual(events[-1], ("move", "body", 1, 4))
+            self.assertIn(1, view.tracks.key_sets[0])  # UI never mutates source
+            view.sync("body", 65534)
+            self.assertEqual(view.currentIndex().column(), 65534)
+            self.assertEqual(view.tracks.playhead, 65534)
+        finally:
+            view.close()
+
     @unittest.skipUnless(os.environ.get("WC4_ANIMATION_TEST_CLI"), "Explicit local qualified CLI required")
     def test_actual_core_process(self):
         client = AnimationCoreClient(Path(os.environ["WC4_ANIMATION_TEST_CLI"]))
@@ -138,6 +170,34 @@ class CoreBridgeTests(unittest.TestCase):
                 settle()
                 self.assertEqual(dialog.sample_data["draws"][0]["affine"][4], 0)
                 dialog.redo()
+                settle()
+                self.assertEqual(dialog.sample_data["draws"][0]["affine"][4], 10)
+                self.assertEqual(dialog.timeline.tracks.rowCount(), 1)
+                self.assertEqual(dialog.timeline.tracks.columnCount(), 24)
+                ident = dialog.layers.currentData()
+                dialog.scene.items()[0].setSelected(True)
+                self.assertEqual(dialog.layers.currentData(), ident)
+                dialog.view.scale(1.15, 1.15)
+                camera = dialog.view.transform().m11()
+                dialog.timeline.navigate.emit(ident, 3)
+                settle()
+                self.assertEqual(dialog.frame.value(), 3)
+                self.assertAlmostEqual(dialog.view.transform().m11(), camera)
+                dialog.values["X"].setText("20")
+                dialog.set_key()
+                settle()
+                self.assertIn(3, dialog.timeline.tracks.key_sets[0])
+                dialog.timeline.move_key.emit(ident, 3, 5)
+                settle()
+                self.assertIn(5, dialog.timeline.tracks.key_sets[0])
+                self.assertNotIn(3, dialog.timeline.tracks.key_sets[0])
+                self.assertEqual(dialog.sample_data["draws"][0]["affine"][4], 20)
+                dialog.undo()
+                settle()
+                self.assertIn(3, dialog.timeline.tracks.key_sets[0])
+                dialog.undo()
+                settle()
+                dialog.timeline.navigate.emit(ident, 0)
                 settle()
                 self.assertEqual(dialog.sample_data["draws"][0]["affine"][4], 10)
                 dialog._toggle_play()

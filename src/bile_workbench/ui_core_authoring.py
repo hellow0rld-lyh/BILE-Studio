@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFormLayout, QGr
                                QGraphicsView, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
                                QMessageBox, QPushButton, QSpinBox, QSlider, QVBoxLayout, QWidget)
 from .core_bridge import AnimationCoreClient
+from .ui_core_timeline import CoreTrackTimeline
 from .core_authoring_session import CoreAuthoringSession, verified_atlas_bytes
 
 
@@ -46,7 +47,28 @@ def render_sample(scene: QGraphicsScene, sample: dict, atlas=None, cache=None):
         item.setTransform(QTransform(a, b, c, d, tx-a*w/2-c*h/2, ty-b*w/2-d*h/2))
         item.setZValue(order)
         item.setData(0, draw.get("id"))
+        if draw.get("id") is not None:
+            from PySide6.QtWidgets import QGraphicsItem
+            item.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, True)
     scene.setSceneRect(scene.itemsBoundingRect().adjusted(-20, -20, 20, 20))
+
+
+class CoreCanvas(QGraphicsView):
+    """Keep a stable camera while scrubbing; zoom around the pointer."""
+    def __init__(self, scene):
+        super().__init__(scene)
+        self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
+        self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
+
+    def wheelEvent(self, event):
+        current = self.transform().m11()
+        factor = 1.15 if event.angleDelta().y() > 0 else 1 / 1.15
+        if event.angleDelta().y() and 0.02 <= current * factor <= 100:
+            self.scale(factor, factor)
+        event.accept()
+
+    def fit_content(self):
+        self.fitInView(self.scene().sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
 
 
 class _Job(QThread):
@@ -111,10 +133,26 @@ class CoreVisualDialog(QDialog):
         self.play.clicked.connect(lambda: self._safe(self._toggle_play))
         layout.addLayout(playback)
         playback.addWidget(self.play)
+        fit_button = QPushButton("Fit canvas")
+        fit_button.clicked.connect(lambda: self.view.fit_content())
+        playback.addWidget(fit_button)
         self.scene = QGraphicsScene(self)
-        self.view = QGraphicsView(self.scene)
+        self.view = CoreCanvas(self.scene)
+        self._camera_action = None
+        self._camera_has_draws = False
         self.view.setBackgroundBrush(Qt.GlobalColor.darkGray)
+        self.scene.selectionChanged.connect(self._select_draw)
         layout.addWidget(self.view, 1)
+        self.timeline = CoreTrackTimeline(self)
+        layout.addWidget(self.timeline)
+        self.timeline.navigate.connect(self._track_navigate)
+        self.timeline.move_key.connect(self._track_move)
+        self.track_zoom = QSlider(Qt.Orientation.Horizontal)
+        self.track_zoom.setRange(18, 64)
+        self.track_zoom.setValue(30)
+        self.track_zoom.valueChanged.connect(self.timeline.horizontalHeader().setDefaultSectionSize)
+        playback.addWidget(QLabel("Track zoom"))
+        playback.addWidget(self.track_zoom)
         form = QFormLayout()
         layout.addLayout(form)
         self.sprite = QComboBox()
@@ -238,6 +276,7 @@ class CoreVisualDialog(QDialog):
         for layer in action["Layers"]:
             self.layers.addItem(layer["Name"], layer["Id"])
         self.layers.setCurrentIndex(max(0, self.layers.findData(old)))
+        self.timeline.replace(action)
         self.frame.setMaximum(action["FrameCount"]-1)
         self.slider.setMaximum(action["FrameCount"]-1)
         self._refreshing = False
@@ -252,8 +291,19 @@ class CoreVisualDialog(QDialog):
 
     def _show_sample(self, sample):
         self.sample_data = sample
-        render_sample(self.scene, sample)
-        self.view.fitInView(self.scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+        previous_bounds = self.scene.sceneRect()
+        self._refreshing = True
+        try:
+            render_sample(self.scene, sample)
+        finally:
+            self._refreshing = False
+        action = sample["action"]
+        has_draws = bool(sample["draws"])
+        if self._camera_action != action or (has_draws and not self._camera_has_draws):
+            self.view.fit_content()
+        else:
+            self.scene.setSceneRect(previous_bounds.united(self.scene.sceneRect()))
+        self._camera_action, self._camera_has_draws = action, has_draws
         self._fill_pose()
         self.status.setText(f"Frame {sample['frame']} · {len(sample['draws'])} draws · native compatibility Unknown")
         self.setWindowTitle("Animation Studio Core · sprite authoring" + (" *" if self.session.dirty else ""))
@@ -262,6 +312,7 @@ class CoreVisualDialog(QDialog):
         if self._refreshing or self.session is None or self.sample_data is None:
             return
         layer = self._layer()
+        self.timeline.sync(self.layers.currentData(), self.frame.value())
         current = self.sprite.currentText()
         self.sprite.clear()
         self.sprite.addItems([s["name"] for s in self.sample_data["sprites"]])
@@ -286,6 +337,45 @@ class CoreVisualDialog(QDialog):
             self.visible.setCurrentIndex(not pose["Visible"])
             self.draw.setCurrentIndex(not pose["DrawEnabled"])
         self.interpolation.setCurrentIndex(int(any(k["Frame"] == self.frame.value() and k["Interpolate"] for k in layer["Keys"])))
+
+    def _select_draw(self):
+        if self._refreshing or self.timer.isActive() or self.job is not None:
+            return
+        items = self.scene.selectedItems()
+        if items:
+            index = self.layers.findData(items[0].data(0))
+            if index >= 0:
+                self.layers.setCurrentIndex(index)
+
+    def _track_navigate(self, ident, frame):
+        if self.job is not None or self.session is None:
+            return
+        self._stop_play(False)
+        self._refreshing = True
+        try:
+            self.layers.setCurrentIndex(self.layers.findData(ident))
+            self.frame.setValue(frame)
+        finally:
+            self._refreshing = False
+        self._sample()
+
+    def _track_move(self, ident, source, target):
+        if self.job is not None or self.session is None:
+            return
+        if self.timer.isActive():
+            self.status.setText("Stop playback before editing.")
+            return
+        action = self.actions.currentData()
+        def moved(_):
+            self._refreshing = True
+            try:
+                self.layers.setCurrentIndex(self.layers.findData(ident))
+                self.frame.setValue(target)
+            finally:
+                self._refreshing = False
+            self._refresh()
+        self._start(lambda: self.session.edit([dict(kind="move-key", action=action,
+            layer=ident, frame=source, target=target)]), moved)
 
     def _toggle_play(self):
         if self.timer.isActive():
@@ -312,9 +402,12 @@ class CoreVisualDialog(QDialog):
             frame = (self.frame.value() + 1) % len(self.play_frames)
             self._refreshing = True
             self.frame.setValue(frame)
+            self.timeline.sync(self.layers.currentData(), frame)
             self._refreshing = False
             sample = {**self.sample_data, "frame": frame, "draws": self.play_frames[frame]}
+            bounds = self.scene.sceneRect()
             render_sample(self.scene, sample, self.play_atlas, self.play_cache)
+            self.scene.setSceneRect(bounds.united(self.scene.sceneRect()))
             self.status.setText(f"Playback · {frame} / {len(self.play_frames)} · 24 FPS plan")
         except Exception as exc:
             self._refreshing = False
