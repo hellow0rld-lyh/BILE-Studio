@@ -118,6 +118,76 @@ class CoreBridgeTests(unittest.TestCase):
             track.close()
             canvas.close()
 
+    def test_static_png_import_normalization(self):
+        from PIL import Image
+        from bile_workbench.core_authoring_session import prepared_sprite_pngs
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rgb = root / "rgb.png"
+            palette = root / "palette.png"
+            Image.new("RGB", (2,3), (5,6,7)).save(rgb)
+            indexed = Image.new("P", (2,2), 1)
+            indexed.putpalette([0,0,0, 2,3,4] + [0]*762)
+            indexed.save(palette, transparency=1)
+            before = [p.read_bytes() for p in (rgb,palette)]
+            with prepared_sprite_pngs([rgb,palette], root) as converted:
+                self.assertEqual([p.name for p in converted], ["rgb.png","palette.png"])
+                self.assertEqual(Image.open(converted[0]).getpixel((0,0)), (5,6,7,255))
+                self.assertEqual(Image.open(converted[1]).getpixel((0,0)), (2,3,4,0))
+                scratch = converted[0].parent
+            self.assertFalse(scratch.exists())
+            self.assertEqual([p.read_bytes() for p in (rgb,palette)], before)
+            with self.assertRaises(CoreBridgeError):
+                with prepared_sprite_pngs([rgb,rgb], root):
+                    pass
+            deep = root / "deep.png"
+            Image.new("I;16", (1,1), 1000).save(deep)
+            with self.assertRaises(CoreBridgeError):
+                with prepared_sprite_pngs([deep], root):
+                    pass
+
+    def test_canvas_rotation_and_scale_handle_mouse_intents(self):
+        from PySide6.QtWidgets import QApplication, QGraphicsScene
+        from PySide6.QtCore import Qt, QPointF
+        from PySide6.QtGui import QPixmap
+        from PySide6.QtTest import QTest
+        from bile_workbench.ui_core_authoring import CoreCanvas
+        app = QApplication.instance() or QApplication([])
+        scene = QGraphicsScene()
+        pixmap = QPixmap(40,40)
+        pixmap.fill(Qt.GlobalColor.red)
+        item = scene.addPixmap(pixmap)
+        item.setData(0, "body")
+        item.setData(1, QPointF(0,0))
+        canvas = CoreCanvas(scene)
+        canvas.transform_enabled = True
+        canvas.active_id = "body"
+        canvas.resize(500,400)
+        scene.setSceneRect(-150,-150,300,300)
+        canvas.show()
+        app.processEvents()
+        try:
+            anchor, scale, rotate = canvas._handles(item)
+            self.assertEqual(anchor,QPointF(0,0))
+            self.assertGreater(scale.x(),0)
+            events = []
+            canvas.transform_world.connect(lambda *args: events.append(args))
+            def drag(a,b):
+                start,end = canvas.mapFromScene(a),canvas.mapFromScene(b)
+                QTest.mousePress(canvas.viewport(), Qt.MouseButton.LeftButton, pos=start)
+                QTest.mouseMove(canvas.viewport(),end)
+                QTest.mouseRelease(canvas.viewport(), Qt.MouseButton.LeftButton, pos=end)
+            drag(rotate, QPointF(-rotate.y(),0))
+            self.assertEqual(events[-1][0],"body")
+            self.assertAlmostEqual(events[-1][1],90,delta=2)
+            self.assertEqual(events[-1][2],1)
+            drag(scale, scale*2)
+            self.assertEqual(events[-1][1],0)
+            self.assertAlmostEqual(events[-1][2],2,delta=.04)
+            self.assertEqual(item.pos(),QPointF(0,0))
+        finally:
+            canvas.close()
+
     @unittest.skipUnless(os.environ.get("WC4_ANIMATION_TEST_CLI"), "Explicit local qualified CLI required")
     def test_core_atlas_filters_and_transactional_repack(self):
         import struct, zlib, uuid
@@ -353,6 +423,16 @@ class CoreBridgeTests(unittest.TestCase):
                     dialog.timeline.navigate.emit(ident, 0)
                     settle()
                     self.assertEqual(dialog.sample_data["draws"][0]["affine"][4], 10)
+                if "transform-world" in dialog.session.edit_capabilities:
+                    self.assertTrue(dialog.view.transform_enabled)
+                    dialog.view.transform_world.emit(ident, 90.0, 2.0)
+                    settle()
+                    affine = dialog.sample_data["draws"][0]["affine"]
+                    for actual, expected in zip(affine, [0, 2, -2, 0, 10, 0]):
+                        self.assertAlmostEqual(actual,expected,places=5)
+                    dialog.undo()
+                    settle()
+                    self.assertEqual(dialog.sample_data["draws"][0]["affine"], [1,0,0,1,10,0])
                 dialog._toggle_play()
                 settle()
                 self.assertTrue(dialog.timer.isActive())
@@ -423,7 +503,7 @@ class CoreBridgeTests(unittest.TestCase):
                 if dialog.session.atlas_enabled:
                     from PIL import Image
                     new_sprite = root / "green.png"
-                    Image.new("RGBA", (2, 2), (0, 255, 0, 255)).save(new_sprite)
+                    Image.new("RGB", (2, 2), (0, 255, 0)).save(new_sprite)
                     dialog._edit_atlas([new_sprite])
                     settle()
                     self.assertIn("green", [s["name"] for s in dialog.sample_data["sprites"]])

@@ -1,12 +1,57 @@
 """Authoring front-end state. All timeline mutations and samples run in the external core."""
 from __future__ import annotations
 import hashlib
+import io
+from contextlib import contextmanager
+from PIL import Image
 from datetime import datetime, timezone
 import json
 import tempfile
 import uuid
 from pathlib import Path
 from .core_bridge import AnimationCoreClient, CoreBridgeError
+
+
+@contextmanager
+def prepared_sprite_pngs(images, parent):
+    """Normalize static RGB/palette/grayscale PNG input to RGBA8 in owned scratch."""
+    if not 1 <= len(images) <= 256:
+        raise CoreBridgeError("Choose 1–256 static PNG sprites.")
+    with tempfile.TemporaryDirectory(prefix="sprite-input-", dir=parent) as temp:
+        paths = []
+        names = set()
+        total = 0
+        for path in images:
+            path = Path(path)
+            if path.suffix.lower() != ".png" or path.stem in names:
+                raise CoreBridgeError("Only uniquely named PNG sprites are accepted.")
+            names.add(path.stem)
+            with path.open("rb") as stream:
+                data = stream.read(128 * 1024 * 1024 + 1)
+            if len(data) > 128 * 1024 * 1024:
+                raise CoreBridgeError("PNG exceeds the input byte budget.")
+            with Image.open(io.BytesIO(data)) as image:
+                if image.format != "PNG" or getattr(image, "is_animated", False) or getattr(image, "n_frames", 1) != 1:
+                    raise CoreBridgeError("Only static PNG images are accepted.")
+                if image.mode not in ("1", "L", "LA", "P", "RGB", "RGBA"):
+                    raise CoreBridgeError("Unsupported source pixel depth.")
+                if data[24] not in (1, 2, 4, 8):
+                    raise CoreBridgeError("Only source PNGs up to 8 bits per channel are supported.")
+                w, h = image.size
+                total += w * h
+                if not (1 <= w <= 4096 and 1 <= h <= 4096 and total <= 32_000_000):
+                    raise CoreBridgeError("Sprite pixel budget exceeded.")
+                # Keep already-qualified static RGBA8 bytes so the strict core still validates them.
+                target = Path(temp) / (path.stem + ".png")
+                if data[24:29] == bytes((8, 6, 0, 0, 0)):
+                    target.write_bytes(data)
+                else:
+                    rgba = image.convert("RGBA")
+                    # Authoring input normalizes colour samples; source metadata is not copied.
+                    rgba.info.clear()
+                    rgba.save(target, format="PNG")
+                paths.append(target)
+        yield paths
 
 
 class CoreAuthoringSession:
@@ -19,7 +64,8 @@ class CoreAuthoringSession:
         self.current = self.root / "initial.wc4anim.json"
         try:
             if project is None:
-                project = client.edit_atlas(None, list(new_inputs or []), self.root / "assets")
+                with prepared_sprite_pngs(list(new_inputs or []), self.root) as inputs:
+                    project = client.edit_atlas(None, inputs, self.root / "assets")
             elif self.portable_input:
                 project = client.unpack_project(project, self.root / "assets")
             client.save_as(project, self.current)
@@ -58,7 +104,8 @@ class CoreAuthoringSession:
             raise CoreBridgeError("Atlas editing requires a newer core.")
         if self.atlas_revisions >= 8:
             raise CoreBridgeError("Atlas revision limit reached. Save portable and reopen to continue.")
-        output = self.client.edit_atlas(self.current, images, self.root / ("atlas-" + uuid.uuid4().hex), replace)
+        with prepared_sprite_pngs(images, self.root) as inputs:
+            output = self.client.edit_atlas(self.current, inputs, self.root / ("atlas-" + uuid.uuid4().hex), replace)
         self.atlas_revisions += 1
         self._accept_snapshot(output)
 

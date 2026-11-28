@@ -2,14 +2,15 @@
 from __future__ import annotations
 
 import io
+import math
 import uuid
 from pathlib import Path
 from functools import partial
 
 from PIL import Image
 import numpy as np
-from PySide6.QtCore import QThread, Signal, Qt, QTimer
-from PySide6.QtGui import QImage, QPixmap, QTransform
+from PySide6.QtCore import QThread, Signal, Qt, QTimer, QPointF, QRectF
+from PySide6.QtGui import QImage, QPixmap, QTransform, QColor, QPen
 from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFormLayout, QGraphicsScene,
                                QGraphicsView, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
                                QMessageBox, QPushButton, QSpinBox, QSlider, QVBoxLayout, QWidget)
@@ -29,6 +30,7 @@ def render_sample(scene: QGraphicsScene, sample: dict, atlas=None, cache=None):
     scene.clear()
     if cache is None:
         cache = {}
+    poses = {p["id"]: p["pose"] for p in sample.get("poses", [])}
     for order, draw in enumerate(sample["draws"]):
         name, colour = draw["sprite"], draw["colour"]
         rect = rects[name]
@@ -48,6 +50,9 @@ def render_sample(scene: QGraphicsScene, sample: dict, atlas=None, cache=None):
         item.setTransform(QTransform(a, b, c, d, tx-a*w/2-c*h/2, ty-b*w/2-d*h/2))
         item.setZValue(order)
         item.setData(0, draw.get("id"))
+        pose = poses.get(draw.get("id")) or {}
+        px, py = pose.get("PivotX", 0), pose.get("PivotY", 0)
+        item.setData(1, QPointF(tx+a*px+c*py, ty+b*px+d*py))
         if draw.get("id") is not None:
             from PySide6.QtWidgets import QGraphicsItem
             item.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, True)
@@ -57,33 +62,94 @@ def render_sample(scene: QGraphicsScene, sample: dict, atlas=None, cache=None):
 class CoreCanvas(QGraphicsView):
     """Keep a stable camera while scrubbing; emit core translation intents."""
     translate = Signal(str, float, float)
+    transform_world = Signal(str, float, float)
     def __init__(self, scene):
         super().__init__(scene)
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
         self.translation_enabled = False
+        self.transform_enabled = False
+        self.mode = "move"
+        self.active_id = None
         self._drag = None
+
+    def _active_item(self):
+        return next((i for i in self.scene().items() if i.data(0) == self.active_id), None) if self.active_id else None
+
+    def _anchor(self, item):
+        anchor = item.data(1)
+        return anchor if anchor is not None else item.mapToScene(item.boundingRect().center())
+
+    def _handles(self, item):
+        anchor = self._anchor(item)
+        scale = max(abs(self.transform().m11()), .001)
+        radius = max(32 / scale, max(item.sceneBoundingRect().width(), item.sceneBoundingRect().height()) / 2 + 18 / scale)
+        return anchor, anchor + QPointF(radius, 0), anchor + QPointF(0, -radius)
+
+    def drawForeground(self, painter, rect):
+        super().drawForeground(painter, rect)
+        item = self._active_item()
+        if item is None or not self.transform_enabled:
+            return
+        anchor, scale, rotate = self._handles(item)
+        unit = 1 / max(abs(self.transform().m11()), .001)
+        pen = QPen(QColor("#ffca59"))
+        pen.setCosmetic(True)
+        pen.setWidth(2)
+        painter.setPen(pen)
+        painter.drawLine(anchor + QPointF(-6*unit, 0), anchor + QPointF(6*unit, 0))
+        painter.drawLine(anchor + QPointF(0, -6*unit), anchor + QPointF(0, 6*unit))
+        painter.drawLine(anchor, scale)
+        painter.drawLine(anchor, rotate)
+        painter.setBrush(QColor("#f5a623"))
+        painter.drawRect(QRectF(scale.x()-5*unit, scale.y()-5*unit, 10*unit, 10*unit))
+        painter.drawEllipse(rotate, 5*unit, 5*unit)
 
     def mousePressEvent(self, event):
         self._drag = None
-        if self.translation_enabled and event.button() == Qt.MouseButton.LeftButton:
-            item = self.itemAt(event.position().toPoint())
+        if event.button() == Qt.MouseButton.LeftButton:
+            point = event.position().toPoint()
+            world = self.mapToScene(point)
+            item = self.itemAt(point)
+            mode = self.mode
+            active = self._active_item()
+            if self.transform_enabled and active is not None:
+                anchor, scale, rotate = self._handles(active)
+                for handle, kind in ((scale, "scale"), (rotate, "rotate")):
+                    if (self.mapFromScene(handle)-point).manhattanLength() <= 12:
+                        self._drag = (active.data(0), point, world, anchor, kind)
+                        event.accept()
+                        return
             if item is not None and item.data(0) is not None:
-                point = event.position().toPoint()
-                self._drag = (item.data(0), point, self.mapToScene(point))
+                if self.transform_enabled and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+                    mode = "rotate"
+                elif self.transform_enabled and event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+                    mode = "scale"
+                if (mode == "move" and self.translation_enabled) or (mode != "move" and self.transform_enabled):
+                    self._drag = (item.data(0), point, world, self._anchor(item), mode)
         super().mousePressEvent(event)
 
     def mouseReleaseEvent(self, event):
         drag, self._drag = self._drag, None
         super().mouseReleaseEvent(event)
-        if drag is None or not self.translation_enabled or event.button() != Qt.MouseButton.LeftButton:
+        if drag is None or event.button() != Qt.MouseButton.LeftButton:
             return
-        ident, start, scene_start = drag
+        ident, start, scene_start, anchor, mode = drag
         end = event.position().toPoint()
         if (end - start).manhattanLength() < 3:
             return
-        delta = self.mapToScene(end) - scene_start
-        self.translate.emit(ident, delta.x(), delta.y())
+        world = self.mapToScene(end)
+        delta = world - scene_start
+        if mode == "move":
+            self.translate.emit(ident, delta.x(), delta.y())
+            return
+        a, b = scene_start - anchor, world - anchor
+        length = math.hypot(a.x(), a.y())
+        if length < .01:
+            return
+        degrees = math.degrees(math.atan2(b.y(), b.x())-math.atan2(a.y(), a.x())) if mode == "rotate" else 0.0
+        factor = max(.001, min(1000, math.hypot(b.x(), b.y()) / length)) if mode == "scale" else 1.0
+        self.transform_world.emit(ident, degrees, factor)
 
     def wheelEvent(self, event):
         current = self.transform().m11()
@@ -171,6 +237,14 @@ class CoreVisualDialog(QDialog):
         self.view.setBackgroundBrush(Qt.GlobalColor.darkGray)
         self.scene.selectionChanged.connect(self._select_draw)
         self.view.translate.connect(self._translate_world)
+        self.view.transform_world.connect(self._transform_world)
+        self.canvas_mode = QComboBox()
+        for name, mode in [("Move", "move"), ("Rotate", "rotate"), ("Scale", "scale")]:
+            self.canvas_mode.addItem(name, mode)
+        self.canvas_mode.currentIndexChanged.connect(lambda _: setattr(self.view, "mode", self.canvas_mode.currentData()))
+        self.canvas_mode.setEnabled(False)
+        playback.addWidget(self.canvas_mode)
+        self.canvas_mode.setToolTip("Drag sprite or anchor handles; Ctrl rotates, Shift scales.")
         layout.addWidget(self.view, 1)
         self.timeline = CoreTrackTimeline(self)
         layout.addWidget(self.timeline)
@@ -299,6 +373,8 @@ class CoreVisualDialog(QDialog):
         self.atlas_edit_button.setEnabled(session.atlas_enabled)
         self.timeline.batch_enabled = "shift-keys" in session.edit_capabilities
         self.view.translation_enabled = "translate-world" in session.edit_capabilities
+        self.view.transform_enabled = "transform-world" in session.edit_capabilities
+        self.canvas_mode.setEnabled(self.view.transform_enabled)
         if not self.timeline.batch_enabled:
             self.group_status.setText("Group editing requires a newer core SDK.")
         self.panel.setEnabled(True)
@@ -370,6 +446,8 @@ class CoreVisualDialog(QDialog):
             return
         layer = self._layer()
         self.timeline.sync(self.layers.currentData(), self.frame.value())
+        self.view.active_id = self.layers.currentData()
+        self.view.viewport().update()
         current = self.sprite.currentText()
         self.sprite.clear()
         self.sprite.addItems([s["name"] for s in self.sample_data["sprites"]])
@@ -472,6 +550,15 @@ class CoreVisualDialog(QDialog):
         self._edit(dict(kind="translate-world", action=self.actions.currentData(),
                         layer=ident, frame=self.frame.value(), dx=dx, dy=dy))
 
+    def _transform_world(self, ident, degrees, factor):
+        if self.job is not None or self.session is None or not self.view.transform_enabled:
+            return
+        if self.timer.isActive():
+            self.status.setText("Stop playback before editing.")
+            return
+        self._edit(dict(kind="transform-world", action=self.actions.currentData(),
+                        layer=ident, frame=self.frame.value(), degrees=degrees, factor=factor))
+
     def _toggle_play(self):
         if self.timer.isActive():
             self._stop_play(True)
@@ -528,7 +615,7 @@ class CoreVisualDialog(QDialog):
     def _edit_atlas_prompt(self):
         if self.timer.isActive():
             raise ValueError("Stop playback before atlas editing.")
-        names, _ = QFileDialog.getOpenFileNames(self, "Select static RGBA8 PNGs", "", "PNG (*.png)")
+        names, _ = QFileDialog.getOpenFileNames(self, "Select static PNGs (normalize to RGBA8)", "", "PNG (*.png)")
         if not names:
             return
         images = [Path(name) for name in names]
@@ -703,7 +790,7 @@ def open_core_visual(parent, create=False):
     if not executable:
         return
     if create:
-        images, _ = QFileDialog.getOpenFileNames(parent, "Select static RGBA8 PNGs", "", "PNG (*.png)")
+        images, _ = QFileDialog.getOpenFileNames(parent, "Select static PNGs (normalize to RGBA8)", "", "PNG (*.png)")
         if images:
             CoreVisualDialog(AnimationCoreClient(Path(executable)), None, parent, [Path(x) for x in images]).exec()
         return
