@@ -88,6 +88,12 @@ class CoreBridgeTests(unittest.TestCase):
             self.assertEqual(fresh_hash, sha(fresh))
             with self.assertRaises(CoreBridgeError):
                 client.edit(fresh, batch, edited)
+            portable = root / "portable.wc4anim.zip"
+            client.pack_project(edited, portable)
+            moved = client.unpack_project(portable, root / "moved")
+            self.assertEqual(client.sample(edited, "attack", 0)["draws"], client.sample(moved, "attack", 0)["draws"])
+            with self.assertRaises(CoreBridgeError):
+                client.unpack_project(portable, root / "moved")
             xml.write_text(xml.read_text() + " ")
             with self.assertRaises(CoreBridgeError):
                 client.execute("sprite-validate", project)

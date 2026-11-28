@@ -19,3 +19,7 @@ In the project menu, **Animation Studio Core · Visual Authoring...** opens a co
 New CLI versions also offer `sprite-profile`: locally extract the exact qualified profile from the original donor. Both full donor and the exact profile hash 26904d18d9ca3a9c32e40626665ee3d25a5de9cad2bce806c4e7800adbeec7c9 can be selected for experimental BIN/ZIP generation when the installed core advertises that hash. The profile is original-derived, external and not included in public source or package. A modified profile is rejected.
 
 Automated offscreen Qt test exercises real external core, red atlas pixel, key position, undo/redo, playback, Save As and source preservation. Neither manual desktop acceptance nor native game acceptance is implied.
+
+## Portable editable project
+
+The core dialog also supports `sprite-pack-project` and `sprite-unpack-project`. A .wc4anim.zip holds the editable project and exact atlas pair, with a checked manifest; it is not a compiled game resource bundle. Extract to a new directory, then open its project.wc4anim.json in the core visual authoring window. Existing files are never overwritten. No donor/profile is included.

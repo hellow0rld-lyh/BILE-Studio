@@ -82,6 +82,22 @@ class AnimationCoreClient:
         return self._run("sprite-import", str(source.resolve(strict=True)), str(atlas_xml.resolve(strict=True)),
                          str(atlas_png.resolve(strict=True)), self._new_project_target(output), *clips)
 
+    def pack_project(self, project: Path, output: Path) -> str:
+        self._require("sprite-pack-project")
+        if output.exists() or output.is_symlink() or not output.name.lower().endswith(".wc4anim.zip"):
+            raise CoreBridgeError("Choose a new .wc4anim.zip archive.")
+        return self._run("sprite-pack-project", str(project.resolve(strict=True)), str(output.resolve()))
+
+    def unpack_project(self, archive: Path, directory: Path) -> Path:
+        self._require("sprite-unpack-project")
+        if directory.exists() or directory.is_symlink():
+            raise CoreBridgeError("Choose a new project directory.")
+        target = directory.resolve()
+        result = Path(self._run("sprite-unpack-project", str(archive.resolve(strict=True)), str(target)))
+        if result.resolve() != target / "project.wc4anim.json" or not result.is_file():
+            raise CoreBridgeError("Unexpected extracted project path.")
+        return result
+
     def _require(self, command: str) -> None:
         if command not in self.probe()["commands"]:
             raise CoreBridgeError("Installed core lacks " + command + "; use a newer compatible local SDK.")

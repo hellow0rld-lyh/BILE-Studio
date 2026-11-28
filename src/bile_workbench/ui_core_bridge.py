@@ -18,7 +18,11 @@ class CoreJob(QThread):
         try:
             executable, command, project, output, donor, atlas_xml, atlas_png, batch = self.args
             client = AnimationCoreClient(executable)
-            if command == "sprite-profile":
+            if command == "sprite-pack-project":
+                result = client.pack_project(project, output)
+            elif command == "sprite-unpack-project":
+                result = str(client.unpack_project(project, output))
+            elif command == "sprite-profile":
                 result = client.extract_profile(donor, output)
             elif command == "sprite-new":
                 result = client.create(atlas_xml, atlas_png, output)
@@ -44,7 +48,7 @@ class AnimationCoreDialog(QDialog):
         self.exe = self._path(form, "Core executable", "Animation Studio CLI (WC4.AnimationStudio.Cli.exe)", False)
         self.project = self._path(form, "Authoring project", "Authoring project (*.wc4anim.json)", False)
         self.mode = QComboBox()
-        self.mode.addItems(["sprite-new", "sprite-edit", "sprite-validate", "sprite-plan", "sprite-bin", "sprite-zip", "sprite-profile"])
+        self.mode.addItems(["sprite-new", "sprite-edit", "sprite-validate", "sprite-plan", "sprite-bin", "sprite-zip", "sprite-profile", "sprite-pack-project", "sprite-unpack-project"])
         form.addRow("Command", self.mode)
         self.atlas_xml = self._path(form, "Atlas XML", "XML (*.xml)", False)
         self.atlas_png = self._path(form, "Atlas PNG", "PNG (*.png)", False)
@@ -68,10 +72,16 @@ class AnimationCoreDialog(QDialog):
         row.addWidget(button)
         def select():
             if save:
-                suffix = {"sprite-profile": "Profile (*.json)", "sprite-new": "Project (*.wc4anim.json)", "sprite-edit": "Project (*.wc4anim.json)", "sprite-plan": "JSON (*.json)", "sprite-bin": "BILE (*.bin)", "sprite-zip": "ZIP (*.zip)"}.get(self.mode.currentText(), pattern)
+                if self.mode.currentText() == "sprite-unpack-project":
+                    parent = QFileDialog.getExistingDirectory(self, "Choose parent for a new project directory")
+                    if parent:
+                        field.setText(str(Path(parent) / "extracted-project"))
+                    return
+                suffix = {"sprite-pack-project": "Portable project (*.wc4anim.zip)", "sprite-profile": "Profile (*.json)", "sprite-new": "Project (*.wc4anim.json)", "sprite-edit": "Project (*.wc4anim.json)", "sprite-plan": "JSON (*.json)", "sprite-bin": "BILE (*.bin)", "sprite-zip": "ZIP (*.zip)"}.get(self.mode.currentText(), pattern)
                 value, _ = QFileDialog.getSaveFileName(self, label, "", suffix)
             else:
-                value, _ = QFileDialog.getOpenFileName(self, label, "", pattern)
+                selected_pattern = "Portable project (*.wc4anim.zip)" if field is self.project and self.mode.currentText() == "sprite-unpack-project" else pattern
+                value, _ = QFileDialog.getOpenFileName(self, label, "", selected_pattern)
             if value:
                 field.setText(value)
         button.clicked.connect(select)
