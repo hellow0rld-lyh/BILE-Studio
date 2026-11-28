@@ -7,3 +7,15 @@ In the project menu choose **Animation Studio Core...**, explicitly select the C
 Protocol: query `sprite-api` before every operation; require project schema `WC4SpriteTimelineAuthoring/v1`, the exact qualified donor digest, command support, and native compatibility Unknown. Commands are passed as separate literal arguments without a shell, run in a worker thread, and report nonzero exit/error as rejection. Only run a locally trusted executable; the API handshake verifies compatibility, not publisher identity. Never select an executable suggested by an untrusted project. Export is experimental, not game acceptance.
 
 Testing: `python -m unittest discover -s tests -p test_core_bridge.py -v`. To test the actual installed CLI, explicitly set `WC4_ANIMATION_TEST_CLI` to its full path and optionally `WC4_ANIMATION_TEST_DONOR` to the exact external donor. No original assets are included. Native behavior and manual GUI acceptance remain NotRun. This is a desktop process bridge only, not Android integration.
+
+## Creating and editing authoring projects
+
+New compatible SDKs advertise `sprite-new` and `sprite-edit`. The same dialog creates projects from a verified RGBA8 PNG/XML atlas and applies a `WC4SpriteAuthoringBatch/v1` JSON edit file to a new project. The compiler executes and validates every operation transactionally. Existing projects and atlases remain unchanged. Older CLI builds remain compatible for the original four commands but explicitly reject unsupported operations. This is batch authoring, not full interactive timeline parity; the WPF GUI remains the official complete authoring interface.
+
+## Visual authoring and profiles
+
+In the project menu, **Animation Studio Core · Visual Authoring...** opens a core project in an isolated local session. Actions, layers and keys can be created, cloned, renamed, reordered, deleted, reparented, transformed and moved across frames using the core batch API. The viewport renders real PNG atlas crops using only core-resolved affine and colour instructions. Frame slider, key jump, 24 FPS plan-based playback, snapshot undo/redo and new-file Save As are available. The input project is never overwritten. This is the initial interactive sprite authoring surface; WPF remains the official complete GUI, and the existing Workbench BILE/Spine editor is not replaced.
+
+New CLI versions also offer `sprite-profile`: locally extract the exact qualified profile from the original donor. Both full donor and the exact profile hash 26904d18d9ca3a9c32e40626665ee3d25a5de9cad2bce806c4e7800adbeec7c9 can be selected for experimental BIN/ZIP generation when the installed core advertises that hash. The profile is original-derived, external and not included in public source or package. A modified profile is rejected.
+
+Automated offscreen Qt test exercises real external core, red atlas pixel, key position, undo/redo, playback, Save As and source preservation. Neither manual desktop acceptance nor native game acceptance is implied.

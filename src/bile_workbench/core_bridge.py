@@ -9,6 +9,7 @@ from pathlib import Path
 SCHEMA = "WC4AnimationStudioCli/v1"
 PROJECT_SCHEMA = "WC4SpriteTimelineAuthoring/v1"
 DONOR_SHA256 = "4335d1f179b1274d23595dd0027cf995f279b88f52d0391c790228032ba8e3b2"
+PROFILE_SHA256 = "26904d18d9ca3a9c32e40626665ee3d25a5de9cad2bce806c4e7800adbeec7c9"
 COMMANDS = frozenset(("sprite-validate", "sprite-plan", "sprite-bin", "sprite-zip"))
 
 
@@ -49,11 +50,53 @@ class AnimationCoreClient:
         except (ValueError, TypeError) as exc:
             raise CoreBridgeError("Invalid core protocol response.") from exc
 
+    def create(self, atlas_xml: Path, atlas_png: Path, output: Path) -> str:
+        self._require("sprite-new")
+        return self._run("sprite-new", str(atlas_xml.resolve(strict=True)), str(atlas_png.resolve(strict=True)), self._new_project_target(output))
+
+    def edit(self, project: Path, batch: Path, output: Path) -> str:
+        self._require("sprite-edit")
+        return self._run("sprite-edit", str(project.resolve(strict=True)), str(batch.resolve(strict=True)), self._new_project_target(output))
+
+    def extract_profile(self, donor: Path, output: Path) -> str:
+        self._require("sprite-profile")
+        if output.exists() or output.is_symlink() or output.suffix.lower() != ".json":
+            raise CoreBridgeError("Select a new profile JSON target.")
+        return self._run("sprite-profile", str(donor.resolve(strict=True)), str(output.resolve()))
+
+    def sample(self, project: Path, action: str, frame: int) -> dict:
+        self._require("sprite-sample")
+        data = json.loads(self._run("sprite-sample", str(project.resolve(strict=True)), action, str(frame)))
+        if data.get("schema") != "WC4SpriteFrameSample/v1" or data.get("action") != action or data.get("frame") != frame:
+            raise CoreBridgeError("Unexpected frame sample.")
+        return data
+
+    def save_as(self, project: Path, output: Path) -> str:
+        self._require("sprite-save")
+        return self._run("sprite-save", str(project.resolve(strict=True)), self._new_project_target(output))
+
+    def import_bile(self, source: Path, atlas_xml: Path, atlas_png: Path, output: Path, clips: list[str]) -> str:
+        self._require("sprite-import")
+        if not clips or len(clips) > 256:
+            raise CoreBridgeError("Select 1–256 named clips.")
+        return self._run("sprite-import", str(source.resolve(strict=True)), str(atlas_xml.resolve(strict=True)),
+                         str(atlas_png.resolve(strict=True)), self._new_project_target(output), *clips)
+
+    def _require(self, command: str) -> None:
+        if command not in self.probe()["commands"]:
+            raise CoreBridgeError("Installed core lacks " + command + "; use a newer compatible local SDK.")
+
+    @staticmethod
+    def _new_project_target(output: Path) -> str:
+        if output.exists() or output.is_symlink() or not output.name.lower().endswith(".wc4anim.json"):
+            raise CoreBridgeError("Choose a new .wc4anim.json target.")
+        return str(output.resolve())
+
     def execute(self, command: str, project: Path, output: Path | None = None,
                 donor: Path | None = None) -> str:
         if command not in COMMANDS:
             raise CoreBridgeError("Unsupported command.")
-        self.probe()
+        info = self.probe()
         project = project.resolve(strict=True)
         if not project.is_file() or not project.name.lower().endswith(".wc4anim.json"):
             raise CoreBridgeError("Select an Animation Studio authoring project.")
@@ -67,6 +110,10 @@ class AnimationCoreClient:
         if donor is None:
             raise CoreBridgeError("Exact external research donor required.")
         donor = donor.resolve(strict=True)
-        if hashlib.sha256(donor.read_bytes()).hexdigest() != DONOR_SHA256:
-            raise CoreBridgeError("Donor is not the qualified research donor.")
+        digest = hashlib.sha256(donor.read_bytes()).hexdigest()
+        allowed = {DONOR_SHA256}
+        if info.get("donorProfileSha256") == PROFILE_SHA256:
+            allowed.add(PROFILE_SHA256)
+        if digest not in allowed:
+            raise CoreBridgeError("Donor/profile is not qualified.")
         return self._run(command, str(project), str(donor), str(output.resolve()))

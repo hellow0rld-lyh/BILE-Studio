@@ -63,8 +63,93 @@ class CoreBridgeTests(unittest.TestCase):
                 with zipfile.ZipFile(bundle) as z:
                     self.assertEqual(z.read("test.bin"), binary.read_bytes())
                     self.assertEqual(json.loads(z.read("research-manifest.json"))["nativeCompatibility"], "Unknown")
+                profile = root / "profile.json"
+                client.extract_profile(donor, profile)
+                profile_bin = root / "profile.bin"
+                client.execute("sprite-bin", project, profile_bin, profile)
+                self.assertEqual(binary.read_bytes(), profile_bin.read_bytes())
+                profile.write_text(profile.read_text() + " ")
+                with self.assertRaises(CoreBridgeError):
+                    client.execute("sprite-bin", project, root / "bad.bin", profile)
             with self.assertRaises(CoreBridgeError):
                 client.execute("sprite-plan", project, plan)
+            import uuid
+            fresh = root / "fresh.wc4anim.json"
+            client.create(xml, png, fresh)
+            batch = root / "batch.json"
+            edited = root / "edited.wc4anim.json"
+            batch.write_text(json.dumps({"schema": "WC4SpriteAuthoringBatch/v1", "operations": [
+                {"kind": "add-action", "name": "attack", "frames": 3, "donor": 149},
+                {"kind": "add-layer", "action": "attack", "sprite": "body", "frame": 0, "id": str(uuid.uuid4())}
+            ]}))
+            fresh_hash = sha(fresh)
+            client.edit(fresh, batch, edited)
+            self.assertIn("2 actions, 27 frames", client.execute("sprite-validate", edited))
+            self.assertEqual(fresh_hash, sha(fresh))
+            with self.assertRaises(CoreBridgeError):
+                client.edit(fresh, batch, edited)
             xml.write_text(xml.read_text() + " ")
             with self.assertRaises(CoreBridgeError):
                 client.execute("sprite-validate", project)
+
+    @unittest.skipUnless(os.environ.get("WC4_ANIMATION_TEST_CLI"), "Explicit local qualified CLI required")
+    def test_visual_authoring_uses_real_core_and_atlas_pixels(self):
+        import time
+        from PySide6.QtWidgets import QApplication
+        from bile_workbench.ui_core_authoring import CoreVisualDialog
+        app = QApplication.instance() or QApplication([])
+        client = AnimationCoreClient(Path(os.environ["WC4_ANIMATION_TEST_CLI"]))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            png, xml = root / "test.png", root / "test.xml"
+            png.write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR4nGP4z8DwH4QZYAwAR8oH+WdZbrcAAAAASUVORK5CYII="))
+            xml.write_text('<Texture name="test.png" w="2" h="2"/><Images><Image name="body.png" x="0" y="0" w="2" h="2" refx="0" refy="0"/></Images>')
+            source = root / "source.wc4anim.json"
+            client.create(xml, png, source)
+            before = source.read_bytes()
+            dialog = CoreVisualDialog(client, source)
+            def settle():
+                deadline = time.monotonic() + 15
+                while dialog.job is not None and time.monotonic() < deadline:
+                    app.processEvents()
+                    time.sleep(0.01)
+                app.processEvents()
+                self.assertIsNone(dialog.job, "Core job timed out")
+                self.assertFalse(dialog.status.text().startswith("Rejected"), dialog.status.text())
+            try:
+                settle()
+                self.assertEqual(dialog.sprite.currentText(), "body")
+                dialog.add_layer()
+                settle()
+                self.assertEqual(len(dialog.scene.items()), 1)
+                pixel = dialog.scene.items()[0].pixmap().toImage().pixelColor(0, 0)
+                self.assertEqual((pixel.red(), pixel.green(), pixel.blue(), pixel.alpha()), (255, 0, 0, 255))
+                dialog.values["X"].setText("10")
+                dialog.set_key()
+                settle()
+                self.assertEqual(dialog.sample_data["draws"][0]["affine"][4], 10)
+                dialog.undo()
+                settle()
+                self.assertEqual(dialog.sample_data["draws"][0]["affine"][4], 0)
+                dialog.redo()
+                settle()
+                self.assertEqual(dialog.sample_data["draws"][0]["affine"][4], 10)
+                dialog._toggle_play()
+                settle()
+                self.assertTrue(dialog.timer.isActive())
+                dialog._tick()
+                self.assertEqual(dialog.frame.value(), 1)
+                self.assertEqual(len(dialog.scene.items()), 1)
+                dialog._toggle_play()
+                settle()
+                self.assertFalse(dialog.timer.isActive())
+                self.assertEqual(dialog.sample_data["frame"], 1)
+                saved = root / "saved.wc4anim.json"
+                dialog.session.save_as(saved)
+                self.assertEqual(client.sample(saved, "action", 0)["draws"][0]["affine"][4], 10)
+                self.assertEqual(before, source.read_bytes())
+            finally:
+                if dialog.job is not None:
+                    dialog.job.wait(130000)
+                    app.processEvents()
+                dialog.close()

@@ -1,0 +1,441 @@
+"""Visual consumer of the versioned core: no local timeline evaluation or BILE writing."""
+from __future__ import annotations
+
+import io
+import uuid
+from pathlib import Path
+from functools import partial
+
+from PIL import Image
+import numpy as np
+from PySide6.QtCore import QThread, Signal, Qt, QTimer
+from PySide6.QtGui import QImage, QPixmap, QTransform
+from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFormLayout, QGraphicsScene,
+                               QGraphicsView, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+                               QMessageBox, QPushButton, QSpinBox, QSlider, QVBoxLayout, QWidget)
+from .core_bridge import AnimationCoreClient
+from .core_authoring_session import CoreAuthoringSession, verified_atlas_bytes
+
+
+def render_sample(scene: QGraphicsScene, sample: dict, atlas=None, cache=None):
+    """Render only core-resolved draw instructions; RGBA colour is packed little-endian."""
+    if atlas is None:
+        atlas = Image.open(io.BytesIO(verified_atlas_bytes(sample))).convert("RGBA")
+    if atlas.size != (sample["atlasWidth"], sample["atlasHeight"]):
+        raise ValueError("Atlas dimensions disagree with core.")
+    rects = {s["name"]: s for s in sample["sprites"]}
+    scene.clear()
+    if cache is None:
+        cache = {}
+    for order, draw in enumerate(sample["draws"]):
+        name, colour = draw["sprite"], draw["colour"]
+        rect = rects[name]
+        w, h = rect["width"], rect["height"]
+        key = (name, colour)
+        if key not in cache:
+            x, y = rect["x"], rect["y"]
+            rgba = np.asarray(atlas.crop((x, y, x+w, y+h)), dtype=np.uint16)
+            factor = np.array([(colour >> (8*i)) & 255 for i in range(4)], dtype=np.uint16)
+            data = ((rgba * factor + 127) // 255).astype(np.uint8).tobytes()
+            image = QImage(data, w, h, w*4, QImage.Format.Format_RGBA8888).copy()
+            if len(cache) >= 128:
+                cache.clear()
+            cache[key] = QPixmap.fromImage(image)
+        a, b, c, d, tx, ty = draw["affine"]
+        item = scene.addPixmap(cache[key])
+        item.setTransform(QTransform(a, b, c, d, tx-a*w/2-c*h/2, ty-b*w/2-d*h/2))
+        item.setZValue(order)
+        item.setData(0, draw.get("id"))
+    scene.setSceneRect(scene.itemsBoundingRect().adjusted(-20, -20, 20, 20))
+
+
+class _Job(QThread):
+    value = Signal(object)
+    error = Signal(str)
+
+    def __init__(self, operation, parent):
+        super().__init__(parent)
+        self.operation = operation
+
+    def run(self):
+        try:
+            self.value.emit(self.operation())
+        except Exception as exc:
+            self.error.emit(str(exc))
+
+
+class CoreVisualDialog(QDialog):
+    """A bounded authoring UI with real rendering and shared edit commands."""
+    def __init__(self, client: AnimationCoreClient, project: Path, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Animation Studio Core · sprite authoring")
+        self.resize(1100, 760)
+        self.session = None
+        self.job = None
+        self.sample_data = None
+        self._callback = None
+        self._refreshing = False
+        self.play_frames = None
+        self.play_atlas = None
+        self.play_cache = {}
+        self.timer = QTimer(self)
+        self.timer.setInterval(42)
+        self.timer.timeout.connect(self._tick)
+        root = QVBoxLayout(self)
+        self.status = QLabel("Opening core project…")
+        root.addWidget(self.status)
+        self.panel = QWidget()
+        root.addWidget(self.panel, 1)
+        layout = QVBoxLayout(self.panel)
+        controls = QHBoxLayout()
+        layout.addLayout(controls)
+        self.actions = QComboBox()
+        self.layers = QComboBox()
+        self.frame = QSpinBox()
+        self.frame.setRange(0, 0)
+        for text, control in [("Action", self.actions), ("Layer", self.layers), ("Frame", self.frame)]:
+            controls.addWidget(QLabel(text))
+            controls.addWidget(control, 1)
+        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider.setRange(0, 0)
+        self.slider.valueChanged.connect(self.frame.setValue)
+        self.frame.valueChanged.connect(self.slider.setValue)
+        playback = QHBoxLayout()
+        playback.addWidget(self.slider, 1)
+        self.keys = QComboBox()
+        self.keys.addItem("Jump to key", None)
+        self.keys.activated.connect(lambda _: self.frame.setValue(self.keys.currentData()) if self.keys.currentData() is not None else None)
+        playback.addWidget(self.keys)
+        self.play = QPushButton("Play")
+        self.play.clicked.connect(lambda: self._safe(self._toggle_play))
+        layout.addLayout(playback)
+        playback.addWidget(self.play)
+        self.scene = QGraphicsScene(self)
+        self.view = QGraphicsView(self.scene)
+        self.view.setBackgroundBrush(Qt.GlobalColor.darkGray)
+        layout.addWidget(self.view, 1)
+        form = QFormLayout()
+        layout.addLayout(form)
+        self.sprite = QComboBox()
+        self.parent_layer = QComboBox()
+        self.values = {}
+        form.addRow("Sprite", self.sprite)
+        form.addRow("Parent", self.parent_layer)
+        for field, default in [("X", "0"), ("Y", "0"), ("Rotation", "0"), ("ScaleX", "1"), ("ScaleY", "1"),
+                               ("Shear", "0"), ("PivotX", "0"), ("PivotY", "0"), ("Colour", "4294967295")]:
+            entry = QLineEdit(default)
+            self.values[field] = entry
+        for label, fields in [("Position", ("X","Y")), ("Rotation / scale", ("Rotation","ScaleX","ScaleY")),
+                              ("Shear / pivot", ("Shear","PivotX","PivotY")), ("Packed RGBA", ("Colour",))]:
+            row = QHBoxLayout()
+            for field in fields:
+                row.addWidget(QLabel(field))
+                row.addWidget(self.values[field])
+            form.addRow(label, row)
+        self.visible = QComboBox()
+        self.visible.addItems(["Visible", "Hidden"])
+        self.draw = QComboBox()
+        self.draw.addItems(["Draw sprite", "Anchor only"])
+        self.interpolation = QComboBox()
+        self.interpolation.addItems(["Hold", "Linear"])
+        row = QHBoxLayout()
+        for widget in (self.visible, self.draw, self.interpolation):
+            row.addWidget(widget)
+        form.addRow("Key flags", row)
+        for specs in [
+            [("Add action", self.add_action), ("Clone action", self.clone_action), ("Delete action", self.delete_action),
+             ("Rename / resize", self.update_action), ("Add layer", self.add_layer), ("Clone layer", self.clone_layer),
+             ("Delete layer", self.delete_layer), ("Layer up", partial(self.move_layer, -1)), ("Layer down", partial(self.move_layer, 1))],
+            [("Name / parent", self.update_layer), ("Set key", self.set_key), ("Delete key", self.delete_key),
+             ("Move key", self.move_key), ("Insert frame", partial(self.frame_edit, True)), ("Delete frame", partial(self.frame_edit, False)),
+             ("Undo", self.undo), ("Redo", self.redo), ("Save as", self.save_as)],
+        ]:
+            row = QHBoxLayout()
+            layout.addLayout(row)
+            for text, method in specs:
+                button = QPushButton(text)
+                button.clicked.connect(lambda checked=False, method=method: self._safe(method))
+                row.addWidget(button)
+        self.actions.currentIndexChanged.connect(self._action_changed)
+        self.layers.currentIndexChanged.connect(self._fill_pose)
+        self.frame.valueChanged.connect(self._sample)
+        self._start(lambda: CoreAuthoringSession(client, project), self._opened)
+
+    def _safe(self, method):
+        try:
+            method()
+        except Exception as exc:
+            self.status.setText("Rejected: " + str(exc))
+
+    def _start(self, operation, callback):
+        if self.job is not None and self.job.isRunning():
+            return
+        self.panel.setEnabled(False)
+        self.status.setText("Core operation…")
+        self._callback = callback
+        self._failed = True
+        self._result = None
+        job = _Job(operation, self)
+        self.job = job
+        job.value.connect(self._success)
+        job.error.connect(self._failure)
+        job.finished.connect(self._finished)
+        job.start()
+
+    def _success(self, result):
+        self._result = result
+        self._failed = False
+
+    def _failure(self, reason):
+        self._failed = True
+        self.status.setText("Rejected: " + reason)
+
+    def _finished(self):
+        callback = self._callback
+        failed = getattr(self, "_failed", True)
+        result = getattr(self, "_result", None)
+        self.job.deleteLater()
+        self.job = None
+        self.panel.setEnabled(self.session is not None)
+        if not failed:
+            self.status.setText("Core operation passed · experimental")
+            self._safe(lambda: callback(result))
+
+    def _opened(self, session):
+        self.session = session
+        self.panel.setEnabled(True)
+        self._refresh()
+
+    def _action(self):
+        name = self.actions.currentData()
+        return next(a for a in self.session.project["Actions"] if a["Name"] == name)
+
+    def _layer(self):
+        ident = self.layers.currentData()
+        return next((l for l in self._action()["Layers"] if l["Id"] == ident), None)
+
+    def _refresh(self):
+        self._refreshing = True
+        old = self.actions.currentData()
+        self.actions.clear()
+        for action in self.session.project["Actions"]:
+            self.actions.addItem(action["Name"], action["Name"])
+        self.actions.setCurrentIndex(max(0, self.actions.findData(old)))
+        self._refreshing = False
+        self._action_changed()
+
+    def _action_changed(self, *_):
+        if self._refreshing or self.session is None:
+            return
+        self._stop_play(False)
+        self._refreshing = True
+        old = self.layers.currentData()
+        self.layers.clear()
+        action = self._action()
+        for layer in action["Layers"]:
+            self.layers.addItem(layer["Name"], layer["Id"])
+        self.layers.setCurrentIndex(max(0, self.layers.findData(old)))
+        self.frame.setMaximum(action["FrameCount"]-1)
+        self.slider.setMaximum(action["FrameCount"]-1)
+        self._refreshing = False
+        self._sample()
+
+    def _sample(self, *_):
+        if self._refreshing or self.session is None:
+            return
+        self._stop_play(False)
+        action, frame = self.actions.currentData(), self.frame.value()
+        self._start(lambda: self.session.sample(action, frame), self._show_sample)
+
+    def _show_sample(self, sample):
+        self.sample_data = sample
+        render_sample(self.scene, sample)
+        self.view.fitInView(self.scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+        self._fill_pose()
+        self.status.setText(f"Frame {sample['frame']} · {len(sample['draws'])} draws · native compatibility Unknown")
+
+    def _fill_pose(self, *_):
+        if self._refreshing or self.session is None or self.sample_data is None:
+            return
+        layer = self._layer()
+        current = self.sprite.currentText()
+        self.sprite.clear()
+        self.sprite.addItems([s["name"] for s in self.sample_data["sprites"]])
+        self.sprite.setCurrentIndex(max(0, self.sprite.findText(current)))
+        self.parent_layer.clear()
+        self.parent_layer.addItem("(none)", None)
+        for other in self._action()["Layers"]:
+            if layer is None or other["Id"] != layer["Id"]:
+                self.parent_layer.addItem(other["Name"], other["Id"])
+        self.keys.clear()
+        self.keys.addItem("Jump to key", None)
+        if layer is None:
+            return
+        for key in layer["Keys"]:
+            self.keys.addItem(str(key["Frame"]), key["Frame"])
+        self.parent_layer.setCurrentIndex(max(0, self.parent_layer.findData(layer["ParentId"])))
+        pose = next((p["pose"] for p in self.sample_data["poses"] if p["id"] == layer["Id"]), None)
+        if pose is not None:
+            self.sprite.setCurrentText(pose["Sprite"])
+            for field, entry in self.values.items():
+                entry.setText(str(pose[field]))
+            self.visible.setCurrentIndex(not pose["Visible"])
+            self.draw.setCurrentIndex(not pose["DrawEnabled"])
+        self.interpolation.setCurrentIndex(int(any(k["Frame"] == self.frame.value() and k["Interpolate"] for k in layer["Keys"])))
+
+    def _toggle_play(self):
+        if self.timer.isActive():
+            self._stop_play(True)
+            return
+        if self.sample_data is None:
+            return
+        action = self.actions.currentData()
+        def prepare():
+            plan = self.session.plan()
+            frames = next(a["frames"] for a in plan["actions"] if a["name"] == action)
+            return frames
+        self._start(prepare, self._begin_play)
+
+    def _begin_play(self, frames):
+        self.play_frames = frames
+        self.play_atlas = Image.open(io.BytesIO(verified_atlas_bytes(self.sample_data))).convert("RGBA")
+        self.play_cache.clear()
+        self.play.setText("Stop")
+        self.timer.start()
+
+    def _tick(self):
+        try:
+            frame = (self.frame.value() + 1) % len(self.play_frames)
+            self._refreshing = True
+            self.frame.setValue(frame)
+            self._refreshing = False
+            sample = {**self.sample_data, "frame": frame, "draws": self.play_frames[frame]}
+            render_sample(self.scene, sample, self.play_atlas, self.play_cache)
+            self.status.setText(f"Playback · {frame} / {len(self.play_frames)} · 24 FPS plan")
+        except Exception as exc:
+            self._refreshing = False
+            self._stop_play(False)
+            self.status.setText("Preview rejected: " + str(exc))
+
+    def _stop_play(self, refresh):
+        was_playing = self.timer.isActive()
+        self.timer.stop()
+        self.play.setText("Play")
+        self.play_frames = self.play_atlas = None
+        self.play_cache.clear()
+        if was_playing and refresh:
+            self._sample()
+
+    def _edit(self, op):
+        if self.timer.isActive():
+            raise ValueError("Stop playback before editing.")
+        self._start(lambda: self.session.edit([op]), lambda _: self._refresh())
+
+    def _action_op(self, kind, **fields):
+        self._edit(dict(kind=kind, action=self.actions.currentData(), **fields))
+
+    def _layer_op(self, kind, **fields):
+        layer = self._layer()
+        if layer is None:
+            raise ValueError("Select a layer.")
+        self._action_op(kind, layer=layer["Id"], **fields)
+
+    def add_action(self):
+        name, ok = QInputDialog.getText(self, "Add action", "Name")
+        if ok:
+            self._edit(dict(kind="add-action", name=name, frames=24, donor=148))
+
+    def clone_action(self):
+        self._action_op("duplicate-action")
+
+    def delete_action(self):
+        self._action_op("delete-action")
+
+    def update_action(self):
+        a = self._action()
+        name, ok = QInputDialog.getText(self, "Action", "Name", text=a["Name"])
+        if not ok:
+            return
+        frames, ok = QInputDialog.getInt(self, "Action", "Frames", a["FrameCount"], 1, 65535)
+        if not ok:
+            return
+        donor, ok = QInputDialog.getItem(self, "Action", "Root donor", ["148","149","150","151"], a["RootDonorIndex"]-148, False)
+        if ok:
+            self._action_op("update-action", name=name, frames=frames, donor=int(donor))
+
+    def add_layer(self):
+        self._action_op("add-layer", sprite=self.sprite.currentText(), frame=self.frame.value(), id=str(uuid.uuid4()))
+
+    def clone_layer(self):
+        self._layer_op("duplicate-layer", id=str(uuid.uuid4()))
+
+    def delete_layer(self):
+        self._layer_op("delete-layer")
+
+    def move_layer(self, delta):
+        self._layer_op("move-layer", delta=delta)
+
+    def update_layer(self):
+        layer = self._layer()
+        if layer is None:
+            return
+        name, ok = QInputDialog.getText(self, "Layer", "Name", text=layer["Name"])
+        if ok:
+            self._layer_op("update-layer", name=name, parent=self.parent_layer.currentData())
+
+    def set_key(self):
+        pose = {key: (int(entry.text()) if key == "Colour" else float(entry.text())) for key, entry in self.values.items()}
+        pose.update(Sprite=self.sprite.currentText(), Visible=self.visible.currentIndex()==0, DrawEnabled=self.draw.currentIndex()==0)
+        self._layer_op("set-key", frame=self.frame.value(), pose=pose, interpolate=self.interpolation.currentIndex()==1)
+
+    def delete_key(self):
+        self._layer_op("delete-key", frame=self.frame.value())
+
+    def move_key(self):
+        target, ok = QInputDialog.getInt(self, "Move key", "Target frame", self.frame.value(), 0, self.frame.maximum())
+        if ok:
+            self._layer_op("move-key", frame=self.frame.value(), target=target)
+
+    def frame_edit(self, insert):
+        self._action_op("insert-frame" if insert else "delete-frame", frame=self.frame.value())
+
+    def undo(self):
+        self._stop_play(False)
+        self.session.undo()
+        self._refresh()
+
+    def redo(self):
+        self._stop_play(False)
+        self.session.redo()
+        self._refresh()
+
+    def save_as(self):
+        if self.timer.isActive():
+            raise ValueError("Stop playback before saving.")
+        path, _ = QFileDialog.getSaveFileName(self, "Save new project", "", "Authoring project (*.wc4anim.json)")
+        if path:
+            self._start(lambda: self.session.save_as(Path(path)), lambda _: self.status.setText("Saved new project."))
+
+    def closeEvent(self, event):
+        if self.job is not None:
+            event.ignore()
+        else:
+            super().closeEvent(event)
+
+    def done(self, result):
+        if self.job is not None:
+            return
+        self._stop_play(False)
+        if self.session is not None:
+            self.session.close()
+            self.session = None
+        super().done(result)
+
+
+def open_core_visual(parent):
+    executable, _ = QFileDialog.getOpenFileName(parent, "Select trusted Core CLI", "", "Animation Studio CLI (WC4.AnimationStudio.Cli.exe)")
+    if not executable:
+        return
+    project, _ = QFileDialog.getOpenFileName(parent, "Select authoring project", "", "Authoring project (*.wc4anim.json)")
+    if project:
+        CoreVisualDialog(AnimationCoreClient(Path(executable)), Path(project), parent).exec()

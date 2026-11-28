@@ -1,0 +1,76 @@
+"""Authoring front-end state. All timeline mutations and samples run in the external core."""
+from __future__ import annotations
+import hashlib
+import json
+import tempfile
+import uuid
+from pathlib import Path
+from .core_bridge import AnimationCoreClient, CoreBridgeError
+
+
+class CoreAuthoringSession:
+    def __init__(self, client: AnimationCoreClient, project: Path):
+        self.client = client
+        self.temp = tempfile.TemporaryDirectory(prefix="bile-core-authoring-")
+        self.root = Path(self.temp.name)
+        self.current = self.root / "initial.wc4anim.json"
+        try:
+            client.save_as(project, self.current)
+        except Exception:
+            self.temp.cleanup()
+            raise
+        self.undo_stack: list[Path] = []
+        self.redo_stack: list[Path] = []
+
+    @property
+    def project(self) -> dict:
+        return json.loads(self.current.read_text(encoding="utf-8"))
+
+    def edit(self, operations: list[dict]) -> None:
+        ident = uuid.uuid4().hex
+        batch = self.root / (ident + ".json")
+        output = self.root / (ident + ".wc4anim.json")
+        batch.write_text(json.dumps({"schema": "WC4SpriteAuthoringBatch/v1", "operations": operations},
+                                    ensure_ascii=False, allow_nan=False), encoding="utf-8")
+        self.client.edit(self.current, batch, output)
+        self.undo_stack.append(self.current)
+        self.undo_stack = self.undo_stack[-50:]
+        self.redo_stack.clear()
+        self.current = output
+
+    def undo(self) -> None:
+        if self.undo_stack:
+            self.redo_stack.append(self.current)
+            self.current = self.undo_stack.pop()
+
+    def redo(self) -> None:
+        if self.redo_stack:
+            self.undo_stack.append(self.current)
+            self.current = self.redo_stack.pop()
+
+    def sample(self, action: str, frame: int) -> dict:
+        return self.client.sample(self.current, action, frame)
+
+    def save_as(self, output: Path) -> str:
+        return self.client.save_as(self.current, output)
+
+    def plan(self) -> dict:
+        output = self.root / (uuid.uuid4().hex + ".plan.json")
+        self.client.execute("sprite-plan", self.current, output)
+        try:
+            result = json.loads(output.read_text(encoding="utf-8"))
+            if result.get("schema") != "WC4SpriteTimelineResearch/v1":
+                raise CoreBridgeError("Invalid preview plan.")
+            return result
+        finally:
+            output.unlink()
+
+    def close(self) -> None:
+        self.temp.cleanup()
+
+
+def verified_atlas_bytes(sample: dict) -> bytes:
+    data = Path(sample["atlasPng"]).read_bytes()
+    if hashlib.sha256(data).hexdigest() != sample["atlasPngSha256"]:
+        raise CoreBridgeError("Atlas changed after sampling.")
+    return data
