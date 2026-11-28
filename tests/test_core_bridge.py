@@ -153,6 +153,25 @@ class CoreBridgeTests(unittest.TestCase):
                 saved = root / "saved.wc4anim.json"
                 dialog.session.save_as(saved)
                 self.assertEqual(client.sample(saved, "action", 0)["draws"][0]["affine"][4], 10)
+                portable = root / "visual.wc4anim.zip"
+                dialog.session.save_portable(portable)
+                self.assertFalse(dialog.session.dirty)
+                from bile_workbench.core_authoring_session import CoreAuthoringSession
+                with_session = CoreAuthoringSession(client, portable)
+                try:
+                    self.assertEqual(with_session.sample("action", 0)["draws"][0]["affine"][4], 10)
+                    self.assertFalse(with_session.dirty)
+                    with self.assertRaises(CoreBridgeError):
+                        with_session.save_as(root / "dangling.wc4anim.json")
+                    with_session.edit([{"kind": "insert-frame", "action": "action", "frame": 1}])
+                    self.assertTrue(with_session.dirty)
+                    with_session.undo()
+                    self.assertFalse(with_session.dirty)
+                    with_session.redo()
+                    with_session.save_portable(root / "edited-portable.wc4anim.zip")
+                    self.assertFalse(with_session.dirty)
+                finally:
+                    with_session.close()
                 self.assertEqual(before, source.read_bytes())
             finally:
                 if dialog.job is not None:

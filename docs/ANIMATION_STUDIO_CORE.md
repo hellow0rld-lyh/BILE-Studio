@@ -23,3 +23,7 @@ Automated offscreen Qt test exercises real external core, red atlas pixel, key p
 ## Portable editable project
 
 The core dialog also supports `sprite-pack-project` and `sprite-unpack-project`. A .wc4anim.zip holds the editable project and exact atlas pair, with a checked manifest; it is not a compiled game resource bundle. Extract to a new directory, then open its project.wc4anim.json in the core visual authoring window. Existing files are never overwritten. No donor/profile is included.
+
+### Direct portable visual workflow
+
+The visual editor now opens either a JSON project or a portable .wc4anim.zip directly. Portable inputs are unpacked into a private temporary session; Save Portable creates a new self-contained archive. JSON-only Save As is disallowed for temporary extracted atlases, avoiding dangling paths after the session closes. The editor marks unsaved snapshots, prompts before discarding edits, and groups action/layer/key controls into separate rows. Full 262-test run: 159 passed, 103 private-fixture-dependent skips. Offscreen Qt tests cover portable save/reopen, dirty/undo/redo, and source preservation. Manual GUI acceptance is separate.

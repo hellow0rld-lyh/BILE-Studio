@@ -69,7 +69,8 @@ class CoreVisualDialog(QDialog):
     def __init__(self, client: AnimationCoreClient, project: Path, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Animation Studio Core · sprite authoring")
-        self.resize(1100, 760)
+        self.resize(1080, 760)
+        self.setMinimumSize(740, 580)
         self.session = None
         self.job = None
         self.sample_data = None
@@ -144,11 +145,13 @@ class CoreVisualDialog(QDialog):
         form.addRow("Key flags", row)
         for specs in [
             [("Add action", self.add_action), ("Clone action", self.clone_action), ("Delete action", self.delete_action),
-             ("Rename / resize", self.update_action), ("Add layer", self.add_layer), ("Clone layer", self.clone_layer),
-             ("Delete layer", self.delete_layer), ("Layer up", partial(self.move_layer, -1)), ("Layer down", partial(self.move_layer, 1))],
-            [("Name / parent", self.update_layer), ("Set key", self.set_key), ("Delete key", self.delete_key),
+             ("Rename / resize", self.update_action), ("Undo", self.undo), ("Redo", self.redo)],
+            [("Add layer", self.add_layer), ("Clone layer", self.clone_layer),
+             ("Delete layer", self.delete_layer), ("Layer up", partial(self.move_layer, -1)), ("Layer down", partial(self.move_layer, 1)),
+             ("Name / parent", self.update_layer)],
+            [("Set key", self.set_key), ("Delete key", self.delete_key),
              ("Move key", self.move_key), ("Insert frame", partial(self.frame_edit, True)), ("Delete frame", partial(self.frame_edit, False)),
-             ("Undo", self.undo), ("Redo", self.redo), ("Save as", self.save_as)],
+             ("Save as", self.save_as), ("Save portable", self.save_portable)],
         ]:
             row = QHBoxLayout()
             layout.addLayout(row)
@@ -253,6 +256,7 @@ class CoreVisualDialog(QDialog):
         self.view.fitInView(self.scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
         self._fill_pose()
         self.status.setText(f"Frame {sample['frame']} · {len(sample['draws'])} draws · native compatibility Unknown")
+        self.setWindowTitle("Animation Studio Core · sprite authoring" + (" *" if self.session.dirty else ""))
 
     def _fill_pose(self, *_):
         if self._refreshing or self.session is None or self.sample_data is None:
@@ -409,12 +413,27 @@ class CoreVisualDialog(QDialog):
         self.session.redo()
         self._refresh()
 
+    def save_portable(self):
+        if self.timer.isActive():
+            raise ValueError("Stop playback before saving.")
+        path, _ = QFileDialog.getSaveFileName(self, "Save portable project", "", "Portable project (*.wc4anim.zip)")
+        if path:
+            if not path.lower().endswith(".wc4anim.zip"):
+                path += ".wc4anim.zip"
+            self._start(lambda: self.session.save_portable(Path(path)), self._saved)
+
+    def _saved(self, _):
+        self.status.setText("Saved new project.")
+        self.setWindowTitle("Animation Studio Core · sprite authoring")
+
     def save_as(self):
         if self.timer.isActive():
             raise ValueError("Stop playback before saving.")
+        if self.session.portable_input:
+            return self.save_portable()
         path, _ = QFileDialog.getSaveFileName(self, "Save new project", "", "Authoring project (*.wc4anim.json)")
         if path:
-            self._start(lambda: self.session.save_as(Path(path)), lambda _: self.status.setText("Saved new project."))
+            self._start(lambda: self.session.save_as(Path(path)), self._saved)
 
     def closeEvent(self, event):
         if self.job is not None:
@@ -425,6 +444,9 @@ class CoreVisualDialog(QDialog):
     def done(self, result):
         if self.job is not None:
             return
+        if self.session is not None and self.session.dirty:
+            if QMessageBox.question(self, "Unsaved edits", "Discard unsaved changes?", QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Cancel) != QMessageBox.StandardButton.Discard:
+                return
         self._stop_play(False)
         if self.session is not None:
             self.session.close()
@@ -436,6 +458,6 @@ def open_core_visual(parent):
     executable, _ = QFileDialog.getOpenFileName(parent, "Select trusted Core CLI", "", "Animation Studio CLI (WC4.AnimationStudio.Cli.exe)")
     if not executable:
         return
-    project, _ = QFileDialog.getOpenFileName(parent, "Select authoring project", "", "Authoring project (*.wc4anim.json)")
+    project, _ = QFileDialog.getOpenFileName(parent, "Select authoring project", "", "Animation projects (*.wc4anim.json *.wc4anim.zip)")
     if project:
         CoreVisualDialog(AnimationCoreClient(Path(executable)), Path(project), parent).exec()

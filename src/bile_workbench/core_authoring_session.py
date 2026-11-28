@@ -13,12 +13,16 @@ class CoreAuthoringSession:
         self.client = client
         self.temp = tempfile.TemporaryDirectory(prefix="bile-core-authoring-")
         self.root = Path(self.temp.name)
+        self.portable_input = project.name.lower().endswith(".wc4anim.zip")
         self.current = self.root / "initial.wc4anim.json"
         try:
+            if self.portable_input:
+                project = client.unpack_project(project, self.root / "assets")
             client.save_as(project, self.current)
         except Exception:
             self.temp.cleanup()
             raise
+        self.saved = self.current
         self.undo_stack: list[Path] = []
         self.redo_stack: list[Path] = []
 
@@ -51,8 +55,21 @@ class CoreAuthoringSession:
     def sample(self, action: str, frame: int) -> dict:
         return self.client.sample(self.current, action, frame)
 
+    @property
+    def dirty(self) -> bool:
+        return self.saved != self.current
+
     def save_as(self, output: Path) -> str:
-        return self.client.save_as(self.current, output)
+        if self.portable_input:
+            raise CoreBridgeError("Save as a portable archive; this session's atlas is temporary.")
+        result = self.client.save_as(self.current, output)
+        self.saved = self.current
+        return result
+
+    def save_portable(self, output: Path) -> str:
+        result = self.client.pack_project(self.current, output)
+        self.saved = self.current
+        return result
 
     def plan(self) -> dict:
         output = self.root / (uuid.uuid4().hex + ".plan.json")
