@@ -1,6 +1,7 @@
 """Authoring front-end state. All timeline mutations and samples run in the external core."""
 from __future__ import annotations
 import hashlib
+from datetime import datetime, timezone
 import json
 import tempfile
 import uuid
@@ -27,6 +28,9 @@ class CoreAuthoringSession:
         self.saved = self.current
         self.undo_stack: list[Path] = []
         self.redo_stack: list[Path] = []
+        self.recovery_dir = None
+        self.recovery_count = 0
+        self.recovery_status = "Recovery off"
 
     @property
     def project(self) -> dict:
@@ -61,6 +65,36 @@ class CoreAuthoringSession:
         if self.redo_stack:
             self.undo_stack.append(self.current)
             self.current = self.redo_stack.pop()
+
+    def enable_recovery(self, directory: Path):
+        directory = directory.resolve(strict=True)
+        if not directory.is_dir() or directory == self.root or self.root in directory.parents:
+            raise CoreBridgeError("Choose an existing persistent recovery directory.")
+        self.recovery_dir = directory
+        self.recovery_count = 0
+        return self.checkpoint()
+
+    def disable_recovery(self):
+        self.recovery_dir = None
+        self.recovery_status = "Recovery off · existing archives preserved"
+
+    def checkpoint(self):
+        """Write a new validated portable archive, never mark the project saved."""
+        if self.recovery_dir is None:
+            return self.recovery_status
+        if self.recovery_count >= 20:
+            self.recovery_status = "Recovery paused after 20 archives; re-enable to continue"
+            return self.recovery_status
+        name = datetime.now(timezone.utc).strftime("recovery-%Y%m%d-%H%M%S-") + uuid.uuid4().hex + ".wc4anim.zip"
+        target = self.recovery_dir / name
+        try:
+            self.client.pack_project(self.current, target)
+        except Exception as exc:
+            self.recovery_status = "Recovery failed: " + str(exc)
+            return self.recovery_status
+        self.recovery_count += 1
+        self.recovery_status = f"Recovery {self.recovery_count}/20 · {target.name}"
+        return self.recovery_status
 
     def sample(self, action: str, frame: int) -> dict:
         return self.client.sample(self.current, action, frame)

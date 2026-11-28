@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFormLayout, QGr
                                QMessageBox, QPushButton, QSpinBox, QSlider, QVBoxLayout, QWidget)
 from .core_bridge import AnimationCoreClient
 from .ui_core_timeline import CoreTrackTimeline
+from .ui_core_atlas import AtlasPicker
 from .core_authoring_session import CoreAuthoringSession, verified_atlas_bytes
 
 
@@ -131,6 +132,9 @@ class CoreVisualDialog(QDialog):
         root = QVBoxLayout(self)
         self.status = QLabel("Opening core project…")
         root.addWidget(self.status)
+        self.recovery_status = QLabel("Recovery off")
+        self.recovery_status.setWordWrap(True)
+        root.addWidget(self.recovery_status)
         self.panel = QWidget()
         root.addWidget(self.panel, 1)
         layout = QVBoxLayout(self.panel)
@@ -196,7 +200,12 @@ class CoreVisualDialog(QDialog):
         self.sprite = QComboBox()
         self.parent_layer = QComboBox()
         self.values = {}
-        form.addRow("Sprite", self.sprite)
+        sprite_row = QHBoxLayout()
+        sprite_row.addWidget(self.sprite, 1)
+        atlas_button = QPushButton("Browse atlas")
+        atlas_button.clicked.connect(lambda: self._safe(self._browse_atlas))
+        sprite_row.addWidget(atlas_button)
+        form.addRow("Sprite", sprite_row)
         form.addRow("Parent", self.parent_layer)
         for field, default in [("X", "0"), ("Y", "0"), ("Rotation", "0"), ("ScaleX", "1"), ("ScaleY", "1"),
                                ("Shear", "0"), ("PivotX", "0"), ("PivotY", "0"), ("Colour", "4294967295")]:
@@ -228,6 +237,7 @@ class CoreVisualDialog(QDialog):
             [("Set key", self.set_key), ("Delete key", self.delete_key),
              ("Move key", self.move_key), ("Insert frame", partial(self.frame_edit, True)), ("Delete frame", partial(self.frame_edit, False)),
              ("Save as", self.save_as), ("Save portable", self.save_portable)],
+            [("Enable recovery", self.enable_recovery), ("Disable recovery", self.disable_recovery)],
         ]:
             row = QHBoxLayout()
             layout.addLayout(row)
@@ -408,7 +418,8 @@ class CoreVisualDialog(QDialog):
             self.status.setText("Stop playback before editing.")
             return
         action = self.actions.currentData()
-        def moved(_):
+        def moved(status):
+            self._recovery_done(status)
             self._refreshing = True
             try:
                 self.layers.setCurrentIndex(self.layers.findData(ident))
@@ -416,8 +427,10 @@ class CoreVisualDialog(QDialog):
             finally:
                 self._refreshing = False
             self._refresh()
-        self._start(lambda: self.session.edit([dict(kind="move-key", action=action,
-            layer=ident, frame=source, target=target)]), moved)
+        def move():
+            self.session.edit([dict(kind="move-key", action=action, layer=ident, frame=source, target=target)])
+            return self.session.checkpoint()
+        self._start(move, moved)
 
     def _key_selection_changed(self, count):
         if not self.timeline.batch_enabled:
@@ -500,10 +513,38 @@ class CoreVisualDialog(QDialog):
         if was_playing and refresh:
             self._sample()
 
+    def _browse_atlas(self):
+        if self.sample_data is None or self.timer.isActive():
+            raise ValueError("Stop playback and sample a frame first.")
+        picker = AtlasPicker(self.sample_data, self.sprite.currentText(), self)
+        if picker.exec() == QDialog.DialogCode.Accepted and picker.chosen:
+            self.sprite.setCurrentText(picker.chosen)
+
+    def enable_recovery(self):
+        if self.timer.isActive():
+            raise ValueError("Stop playback before configuring recovery.")
+        directory = QFileDialog.getExistingDirectory(self, "Select private recovery folder (up to 20 full archives)")
+        if directory:
+            self._start(lambda: self.session.enable_recovery(Path(directory)), self._recovery_done)
+
+    def disable_recovery(self):
+        self.session.disable_recovery()
+        self._recovery_done(self.session.recovery_status)
+
+    def _recovery_done(self, status):
+        self.recovery_status.setText(status)
+
     def _edit(self, op):
         if self.timer.isActive():
             raise ValueError("Stop playback before editing.")
-        self._start(lambda: self.session.edit([op]), lambda _: self._refresh())
+        def edit():
+            self.session.edit([op])
+            return self.session.checkpoint()
+        self._start(edit, self._edit_done)
+
+    def _edit_done(self, status):
+        self._recovery_done(status)
+        self._refresh()
 
     def _action_op(self, kind, **fields):
         self._edit(dict(kind=kind, action=self.actions.currentData(), **fields))
@@ -575,13 +616,17 @@ class CoreVisualDialog(QDialog):
 
     def undo(self):
         self._stop_play(False)
-        self.session.undo()
-        self._refresh()
+        def undo():
+            self.session.undo()
+            return self.session.checkpoint()
+        self._start(undo, self._edit_done)
 
     def redo(self):
         self._stop_play(False)
-        self.session.redo()
-        self._refresh()
+        def redo():
+            self.session.redo()
+            return self.session.checkpoint()
+        self._start(redo, self._edit_done)
 
     def save_portable(self):
         if self.timer.isActive():

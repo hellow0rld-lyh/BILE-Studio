@@ -308,6 +308,41 @@ class CoreBridgeTests(unittest.TestCase):
                     self.assertFalse(with_session.dirty)
                 finally:
                     with_session.close()
+                from bile_workbench.ui_core_atlas import AtlasPicker
+                picker = AtlasPicker(dialog.sample_data, "body")
+                self.assertEqual(picker.entries.count(), 1)
+                self.assertEqual(picker.image.pixmap().toImage().pixelColor(0, 0).red(), 255)
+                picker.search.setText("absent")
+                self.assertEqual(picker.entries.count(), 0)
+                picker.search.setText("BODY")
+                self.assertEqual(picker.entries.count(), 1)
+                picker._choose()
+                self.assertEqual(picker.chosen, "body")
+                recovery = root / "recovery"
+                recovery.mkdir()
+                dialog.session.enable_recovery(recovery)
+                dialog.timeline.navigate.emit(ident, 1)
+                settle()
+                dialog.frame_edit(True)
+                settle()
+                self.assertTrue(dialog.session.dirty)
+                self.assertIn("Recovery 2/20", dialog.recovery_status.text())
+                archives = sorted(recovery.glob("*.wc4anim.zip"))
+                self.assertEqual(len(archives), 2)
+                frame_counts = []
+                for archive in archives:
+                    recovered = CoreAuthoringSession(client, archive)
+                    try:
+                        frame_counts.append(recovered.project["Actions"][0]["FrameCount"])
+                    finally:
+                        recovered.close()
+                self.assertEqual(sorted(frame_counts), [24, 25])
+                dialog.session.recovery_count = 20
+                self.assertIn("paused", dialog.session.checkpoint())
+                self.assertEqual(len(list(recovery.glob("*.wc4anim.zip"))), 2)
+                dialog.session.disable_recovery()
+                dialog.session.undo()
+                self.assertFalse(dialog.session.dirty)
                 self.assertEqual(before, source.read_bytes())
             finally:
                 if dialog.job is not None:
