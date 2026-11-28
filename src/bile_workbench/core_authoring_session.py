@@ -10,22 +10,27 @@ from .core_bridge import AnimationCoreClient, CoreBridgeError
 
 
 class CoreAuthoringSession:
-    def __init__(self, client: AnimationCoreClient, project: Path):
+    def __init__(self, client: AnimationCoreClient, project: Path | None, new_inputs=None):
         self.client = client
         self.temp = tempfile.TemporaryDirectory(prefix="bile-core-authoring-")
         self.root = Path(self.temp.name)
-        self.portable_input = project.name.lower().endswith(".wc4anim.zip")
+        self.portable_input = project is None or project.name.lower().endswith(".wc4anim.zip")
+        self.atlas_revisions = 0
         self.current = self.root / "initial.wc4anim.json"
         try:
-            if self.portable_input:
+            if project is None:
+                project = client.edit_atlas(None, list(new_inputs or []), self.root / "assets")
+            elif self.portable_input:
                 project = client.unpack_project(project, self.root / "assets")
             client.save_as(project, self.current)
-            advertised = client.probe().get("editCapabilities", [])
+            info = client.probe()
+            self.atlas_enabled = "sprite-atlas" in info["commands"]
+            advertised = info.get("editCapabilities", [])
             self.edit_capabilities = frozenset(x for x in advertised if isinstance(x, str)) if isinstance(advertised, list) else frozenset()
         except Exception:
             self.temp.cleanup()
             raise
-        self.saved = self.current
+        self.saved = None if new_inputs is not None else self.current
         self.undo_stack: list[Path] = []
         self.redo_stack: list[Path] = []
         self.recovery_dir = None
@@ -46,6 +51,18 @@ class CoreAuthoringSession:
             self.client.edit(self.current, batch, output)
         finally:
             batch.unlink(missing_ok=True)
+        self._accept_snapshot(output)
+
+    def edit_atlas(self, images: list[Path], replace=False):
+        if not self.atlas_enabled:
+            raise CoreBridgeError("Atlas editing requires a newer core.")
+        if self.atlas_revisions >= 8:
+            raise CoreBridgeError("Atlas revision limit reached. Save portable and reopen to continue.")
+        output = self.client.edit_atlas(self.current, images, self.root / ("atlas-" + uuid.uuid4().hex), replace)
+        self.atlas_revisions += 1
+        self._accept_snapshot(output)
+
+    def _accept_snapshot(self, output: Path):
         discarded = self.undo_stack[:-49] if len(self.undo_stack) >= 50 else []
         discarded += self.redo_stack
         self.undo_stack.append(self.current)
@@ -103,8 +120,12 @@ class CoreAuthoringSession:
     def dirty(self) -> bool:
         return self.saved != self.current
 
+    @property
+    def needs_portable_save(self):
+        return self.portable_input or any(self.root in Path(self.project[k]).resolve().parents for k in ("AtlasXml", "AtlasPng"))
+
     def save_as(self, output: Path) -> str:
-        if self.portable_input:
+        if self.needs_portable_save:
             raise CoreBridgeError("Save as a portable archive; this session's atlas is temporary.")
         result = self.client.save_as(self.current, output)
         self.saved = self.current

@@ -113,7 +113,7 @@ class _Job(QThread):
 
 class CoreVisualDialog(QDialog):
     """A bounded authoring UI with real rendering and shared edit commands."""
-    def __init__(self, client: AnimationCoreClient, project: Path, parent=None):
+    def __init__(self, client: AnimationCoreClient, project: Path | None, parent=None, new_inputs=None):
         super().__init__(parent)
         self.setWindowTitle("Animation Studio Core · sprite authoring")
         self.resize(1080, 760)
@@ -205,6 +205,10 @@ class CoreVisualDialog(QDialog):
         atlas_button = QPushButton("Browse atlas")
         atlas_button.clicked.connect(lambda: self._safe(self._browse_atlas))
         sprite_row.addWidget(atlas_button)
+        self.atlas_edit_button = QPushButton("Add / replace PNGs")
+        self.atlas_edit_button.clicked.connect(lambda: self._safe(self._edit_atlas_prompt))
+        self.atlas_edit_button.setEnabled(False)
+        sprite_row.addWidget(self.atlas_edit_button)
         form.addRow("Sprite", sprite_row)
         form.addRow("Parent", self.parent_layer)
         for field, default in [("X", "0"), ("Y", "0"), ("Rotation", "0"), ("ScaleX", "1"), ("ScaleY", "1"),
@@ -248,7 +252,7 @@ class CoreVisualDialog(QDialog):
         self.actions.currentIndexChanged.connect(self._action_changed)
         self.layers.currentIndexChanged.connect(self._fill_pose)
         self.frame.valueChanged.connect(self._sample)
-        self._start(lambda: CoreAuthoringSession(client, project), self._opened)
+        self._start(lambda: CoreAuthoringSession(client, project, new_inputs), self._opened)
 
     def _safe(self, method):
         try:
@@ -292,6 +296,7 @@ class CoreVisualDialog(QDialog):
 
     def _opened(self, session):
         self.session = session
+        self.atlas_edit_button.setEnabled(session.atlas_enabled)
         self.timeline.batch_enabled = "shift-keys" in session.edit_capabilities
         self.view.translation_enabled = "translate-world" in session.edit_capabilities
         if not self.timeline.batch_enabled:
@@ -520,6 +525,30 @@ class CoreVisualDialog(QDialog):
         if picker.exec() == QDialog.DialogCode.Accepted and picker.chosen:
             self.sprite.setCurrentText(picker.chosen)
 
+    def _edit_atlas_prompt(self):
+        if self.timer.isActive():
+            raise ValueError("Stop playback before atlas editing.")
+        names, _ = QFileDialog.getOpenFileNames(self, "Select static RGBA8 PNGs", "", "PNG (*.png)")
+        if not names:
+            return
+        images = [Path(name) for name in names]
+        existing = {sprite["name"] for sprite in self.sample_data["sprites"]}
+        replace = any(image.stem in existing for image in images)
+        if replace and QMessageBox.question(self, "Replace existing sprites?",
+                "Matching filenames replace sprite pixels in a new atlas. Original files remain untouched.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        self._edit_atlas(images, replace)
+
+    def _edit_atlas(self, images, replace=False):
+        if self.timer.isActive():
+            raise ValueError("Stop playback before atlas editing.")
+        def update():
+            self.session.edit_atlas(images, replace)
+            return self.session.checkpoint()
+        self._start(update, self._edit_done)
+
     def enable_recovery(self):
         if self.timer.isActive():
             raise ValueError("Stop playback before configuring recovery.")
@@ -644,7 +673,7 @@ class CoreVisualDialog(QDialog):
     def save_as(self):
         if self.timer.isActive():
             raise ValueError("Stop playback before saving.")
-        if self.session.portable_input:
+        if self.session.needs_portable_save:
             return self.save_portable()
         path, _ = QFileDialog.getSaveFileName(self, "Save new project", "", "Authoring project (*.wc4anim.json)")
         if path:
@@ -669,9 +698,14 @@ class CoreVisualDialog(QDialog):
         super().done(result)
 
 
-def open_core_visual(parent):
+def open_core_visual(parent, create=False):
     executable, _ = QFileDialog.getOpenFileName(parent, "Select trusted Core CLI", "", "Animation Studio CLI (WC4.AnimationStudio.Cli.exe)")
     if not executable:
+        return
+    if create:
+        images, _ = QFileDialog.getOpenFileNames(parent, "Select static RGBA8 PNGs", "", "PNG (*.png)")
+        if images:
+            CoreVisualDialog(AnimationCoreClient(Path(executable)), None, parent, [Path(x) for x in images]).exec()
         return
     project, _ = QFileDialog.getOpenFileName(parent, "Select authoring project", "", "Animation projects (*.wc4anim.json *.wc4anim.zip)")
     if project:

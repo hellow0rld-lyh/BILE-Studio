@@ -347,6 +347,13 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.warning(self, "Animation Studio Core", str(exc))
 
+    def _new_core_visual(self) -> None:
+        from .ui_core_authoring import open_core_visual
+        try:
+            open_core_visual(self, create=True)
+        except Exception as exc:
+            QMessageBox.warning(self, "Animation Studio Core", str(exc))
+
     def _open_animation_core_dialog(self) -> None:
         from .ui_core_bridge import AnimationCoreDialog
         AnimationCoreDialog(self).exec()
@@ -389,6 +396,8 @@ class MainWindow(QMainWindow):
         core_action.triggered.connect(self._open_animation_core_dialog)
         visual_core_action = project_menu.addAction("Animation Studio Core · Visual Authoring...")
         visual_core_action.triggered.connect(self._open_core_visual)
+        create_core_action = project_menu.addAction("Animation Studio Core · New from PNGs...")
+        create_core_action.triggered.connect(self._new_core_visual)
         edit_menu = self.menuBar().addMenu("编辑")
         edit_menu.addAction(self.undo_action)
         edit_menu.addAction(self.redo_action)

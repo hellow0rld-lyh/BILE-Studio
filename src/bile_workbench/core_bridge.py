@@ -98,6 +98,20 @@ class AnimationCoreClient:
             raise CoreBridgeError("Unexpected extracted project path.")
         return result
 
+    def edit_atlas(self, project: Path | None, images: list[Path], directory: Path, replace=False) -> Path:
+        self._require("sprite-atlas")
+        if not 1 <= len(images) <= 256 or directory.exists() or directory.is_symlink():
+            raise CoreBridgeError("Choose 1–256 PNGs and a new atlas directory.")
+        if project is None and replace:
+            raise CoreBridgeError("New projects cannot replace sprites.")
+        target = directory.resolve()
+        source = "--new" if project is None else str(project.resolve(strict=True))
+        result = Path(self._run("sprite-atlas", source, "replace" if replace else "add",
+                                str(target), *(str(image.resolve(strict=True)) for image in images)))
+        if result.resolve() != target / "project.wc4anim.json" or not result.is_file():
+            raise CoreBridgeError("Unexpected atlas project path.")
+        return result
+
     def _require(self, command: str) -> None:
         if command not in self.probe()["commands"]:
             raise CoreBridgeError("Installed core lacks " + command + "; use a newer compatible local SDK.")

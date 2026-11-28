@@ -119,6 +119,83 @@ class CoreBridgeTests(unittest.TestCase):
             canvas.close()
 
     @unittest.skipUnless(os.environ.get("WC4_ANIMATION_TEST_CLI"), "Explicit local qualified CLI required")
+    def test_core_atlas_filters_and_transactional_repack(self):
+        import struct, zlib, uuid
+        from PIL import Image
+        from bile_workbench.core_authoring_session import CoreAuthoringSession
+        client = AnimationCoreClient(Path(os.environ["WC4_ANIMATION_TEST_CLI"]))
+        if "sprite-atlas" not in client.probe()["commands"]:
+            self.skipTest("Core does not advertise atlas editing")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Independent PNG producer exercises all five row filters and transparent RGB.
+            width, height = 3, 5
+            rows = [bytes((x * 31 + y * 17) % 256 for x in range(width * 4)) for y in range(height)]
+            rows[0] = rows[0][:3] + b"\x00" + rows[0][4:]
+            def paeth(a, b, c):
+                p = a+b-c
+                return min((a,b,c), key=lambda x: abs(p-x))
+            data = bytearray()
+            for y, row in enumerate(rows):
+                data.append(y)
+                prev = rows[y-1] if y else bytes(len(row))
+                for x, v in enumerate(row):
+                    a,b,c = (row[x-4] if x >= 4 else 0),prev[x],(prev[x-4] if x >= 4 else 0)
+                    pred = (0,a,b,(a+b)//2,paeth(a,b,c))[y]
+                    data.append((v-pred)%256)
+            def chunk(name, payload):
+                return struct.pack(">I",len(payload)) + name + payload + struct.pack(">I",zlib.crc32(name+payload))
+            first = root / "body.png"
+            first.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR",struct.pack(">IIBBBBB",width,height,8,6,0,0,0)) +
+                              chunk(b"IDAT",zlib.compress(data)) + chunk(b"IEND",b""))
+            new = root / "turret.png"
+            Image.new("RGBA",(2,3),(22,99,177,200)).save(new)
+            replacement = root / "replacement"
+            replacement.mkdir()
+            second = replacement / "body.png"
+            Image.new("RGBA",(4,1),(9,8,7,6)).save(second)
+            source_bytes = first.read_bytes()
+            def crop(session, name):
+                sample = session.sample("action", 0)
+                rect = next(r for r in sample["sprites"] if r["name"] == name)
+                x,y,w,h = [rect[k] for k in ("x","y","width","height")]
+                with Image.open(sample["atlasPng"]) as sheet:
+                    return sheet.crop((x,y,x+w,y+h)).tobytes()
+            session = CoreAuthoringSession(client, None, [first])
+            try:
+                self.assertTrue(session.dirty)
+                self.assertEqual(crop(session,"body"),b"".join(rows))
+                ident = str(uuid.uuid4())
+                session.edit([dict(kind="add-layer", action="action", sprite="body", frame=0, id=ident)])
+                session.edit_atlas([new])
+                self.assertEqual(crop(session,"body"),b"".join(rows))
+                self.assertEqual(crop(session,"turret"),Image.open(new).tobytes())
+                before = session.current
+                with self.assertRaises(CoreBridgeError):
+                    session.edit_atlas([second])
+                self.assertEqual(before,session.current)
+                session.edit_atlas([second],replace=True)
+                self.assertEqual(crop(session,"body"),Image.open(second).tobytes())
+                self.assertEqual(session.project["Actions"][0]["Layers"][0]["Id"],ident)
+                session.undo()
+                self.assertEqual(crop(session,"body"),b"".join(rows))
+                session.redo()
+                self.assertEqual(crop(session,"body"),Image.open(second).tobytes())
+                with self.assertRaises(CoreBridgeError):
+                    session.save_as(root/"dangling.wc4anim.json")
+                archive = root/"final.wc4anim.zip"
+                session.save_portable(archive)
+                reopened = CoreAuthoringSession(client,archive)
+                try:
+                    self.assertEqual(crop(reopened,"body"),Image.open(second).tobytes())
+                    self.assertEqual(crop(reopened,"turret"),Image.open(new).tobytes())
+                finally:
+                    reopened.close()
+                self.assertEqual(first.read_bytes(),source_bytes)
+            finally:
+                session.close()
+
+    @unittest.skipUnless(os.environ.get("WC4_ANIMATION_TEST_CLI"), "Explicit local qualified CLI required")
     def test_actual_core_process(self):
         client = AnimationCoreClient(Path(os.environ["WC4_ANIMATION_TEST_CLI"]))
         with tempfile.TemporaryDirectory() as tmp:
@@ -343,6 +420,19 @@ class CoreBridgeTests(unittest.TestCase):
                 dialog.session.disable_recovery()
                 dialog.session.undo()
                 self.assertFalse(dialog.session.dirty)
+                if dialog.session.atlas_enabled:
+                    from PIL import Image
+                    new_sprite = root / "green.png"
+                    Image.new("RGBA", (2, 2), (0, 255, 0, 255)).save(new_sprite)
+                    dialog._edit_atlas([new_sprite])
+                    settle()
+                    self.assertIn("green", [s["name"] for s in dialog.sample_data["sprites"]])
+                    self.assertTrue(dialog.session.needs_portable_save)
+                    dialog.undo()
+                    settle()
+                    self.assertNotIn("green", [s["name"] for s in dialog.sample_data["sprites"]])
+                    self.assertFalse(dialog.session.needs_portable_save)
+                    self.assertFalse(dialog.session.dirty)
                 self.assertEqual(before, source.read_bytes())
             finally:
                 if dialog.job is not None:
