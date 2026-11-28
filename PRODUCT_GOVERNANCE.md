@@ -13,7 +13,7 @@
 
 BILE Workbench is an independently maintained Windows/Python/PySide6 desktop workbench for inspecting, previewing, diagnosing and conservatively editing EasyTech-style BILE animation resources. It also contains version-qualified, read-only Spine 3.8/4.1 analysis and preview capabilities where documented.
 
-This repository is its own product boundary. It is not a WC4 repository or SO Variant, is not part of the EasyTech sibling-title repository's shared BTLX product, and is not a GOG3 project. Similar game or file-format subject matter does not create a source, binary, package, runtime or build dependency between those projects.
+This repository is its own product boundary. It is not a WC4 repository or SO Variant, is not part of the EasyTech sibling-title repository's shared BTLX product, and is not a GOG3 project. Similar game or file-format subject matter does not create a source, binary, package, runtime or build dependency between those projects. The owner-approved optional Animation Studio Core CLI integration is an explicitly selected external process with a versioned protocol; it is not a source or mandatory build dependency and does not bundle WC4 code or assets. Existing Workbench capabilities remain independent.
 
 ## 2. Product scope
 

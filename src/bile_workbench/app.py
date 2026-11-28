@@ -340,6 +340,10 @@ class MainWindow(QMainWindow):
         self.focus_canvas_action.setCheckable(True)
         self.restore_layout_action = QAction("恢复默认工作区", self, shortcut=QKeySequence("Ctrl+Shift+F"), triggered=self.restore_default_layout)
 
+    def _open_animation_core_dialog(self) -> None:
+        from .ui_core_bridge import AnimationCoreDialog
+        AnimationCoreDialog(self).exec()
+
     def _build_shell(self) -> None:
         file_menu = self.menuBar().addMenu("文件")
         file_menu.addAction(self.open_action)
@@ -374,6 +378,8 @@ class MainWindow(QMainWindow):
         project_menu.addAction(self.validate_project_candidate_action)
         project_menu.addSeparator()
         project_menu.addAction(self.project_history_action)
+        core_action = project_menu.addAction("Animation Studio Core...")
+        core_action.triggered.connect(self._open_animation_core_dialog)
         edit_menu = self.menuBar().addMenu("编辑")
         edit_menu.addAction(self.undo_action)
         edit_menu.addAction(self.redo_action)

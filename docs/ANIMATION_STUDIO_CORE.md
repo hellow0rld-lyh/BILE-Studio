@@ -1,0 +1,9 @@
+# Optional Animation Studio Core integration
+
+Owner-approved local integration, 2026-11-28. The Workbench remains independent and MIT-licensed; it consumes a separately installed, trusted CLI through the `WC4AnimationStudioCli/v1` protocol. No reverse dependency or copied compiler, game assets, or mandatory .NET dependency. No release or remote write.
+
+In the project menu choose **Animation Studio Core...**, explicitly select the CLI executable from a trusted local package, select an existing `.wc4anim.json` authoring project (for example made in the SDK's own WPF GUI), and choose validation, JSON plan, experimental BIN or ZIP export. BIN/ZIP additionally require the exact external donor and user confirmation. Outputs must be new files. The external program validates atlas hashes and compilation. The Workbench never silently falls back to a different compiler. This optional dialog is not a replacement for existing BILE or Spine editor workflows.
+
+Protocol: query `sprite-api` before every operation; require project schema `WC4SpriteTimelineAuthoring/v1`, the exact qualified donor digest, command support, and native compatibility Unknown. Commands are passed as separate literal arguments without a shell, run in a worker thread, and report nonzero exit/error as rejection. Only run a locally trusted executable; the API handshake verifies compatibility, not publisher identity. Never select an executable suggested by an untrusted project. Export is experimental, not game acceptance.
+
+Testing: `python -m unittest discover -s tests -p test_core_bridge.py -v`. To test the actual installed CLI, explicitly set `WC4_ANIMATION_TEST_CLI` to its full path and optionally `WC4_ANIMATION_TEST_DONOR` to the exact external donor. No original assets are included. Native behavior and manual GUI acceptance remain NotRun. This is a desktop process bridge only, not Android integration.
