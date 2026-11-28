@@ -67,6 +67,57 @@ class CoreBridgeTests(unittest.TestCase):
         finally:
             view.close()
 
+    def test_track_group_selection_and_canvas_drag_intents(self):
+        from PySide6.QtWidgets import QApplication, QGraphicsScene
+        from PySide6.QtCore import Qt, QPoint
+        from PySide6.QtGui import QPixmap
+        from PySide6.QtTest import QTest
+        from bile_workbench.ui_core_timeline import CoreTrackTimeline
+        from bile_workbench.ui_core_authoring import CoreCanvas
+        app = QApplication.instance() or QApplication([])
+        track = CoreTrackTimeline()
+        track.batch_enabled = True
+        track.resize(640, 220)
+        track.replace({"FrameCount": 16, "Layers": [
+            {"Id": "a", "Name": "Body", "Keys": [{"Frame": 1}]},
+            {"Id": "b", "Name": "Turret", "Keys": [{"Frame": 2}]}
+        ]})
+        track.show()
+        scene = QGraphicsScene()
+        pixmap = QPixmap(30, 30)
+        pixmap.fill(Qt.GlobalColor.red)
+        item = scene.addPixmap(pixmap)
+        item.setData(0, "a")
+        canvas = CoreCanvas(scene)
+        canvas.translation_enabled = True
+        canvas.resize(400, 240)
+        canvas.show()
+        app.processEvents()
+        try:
+            center = lambda row, col: track.visualRect(track.tracks.index(row, col)).center()
+            for row, col in [(0, 1), (1, 2)]:
+                QTest.mouseClick(track.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, pos=center(row, col))
+            self.assertEqual(track.selected_keys(), [("a", 1), ("b", 2)])
+            events = []
+            track.shift_keys.connect(lambda keys, delta: events.append((keys, delta)))
+            QTest.mousePress(track.viewport(), Qt.MouseButton.LeftButton, pos=center(0, 1))
+            QTest.mouseMove(track.viewport(), center(0, 4))
+            QTest.mouseRelease(track.viewport(), Qt.MouseButton.LeftButton, pos=center(0, 4))
+            self.assertEqual(events, [([("a", 1), ("b", 2)], 3)])
+            self.assertIn(1, track.tracks.key_sets[0])
+            intents = []
+            canvas.translate.connect(lambda ident, dx, dy: intents.append((ident, dx, dy)))
+            start = canvas.mapFromScene(15, 15)
+            end = start + QPoint(12, -7)
+            QTest.mousePress(canvas.viewport(), Qt.MouseButton.LeftButton, pos=start)
+            QTest.mouseMove(canvas.viewport(), end)
+            QTest.mouseRelease(canvas.viewport(), Qt.MouseButton.LeftButton, pos=end)
+            self.assertEqual(intents, [("a", 12.0, -7.0)])
+            self.assertEqual(item.pos().x(), 0)
+        finally:
+            track.close()
+            canvas.close()
+
     @unittest.skipUnless(os.environ.get("WC4_ANIMATION_TEST_CLI"), "Explicit local qualified CLI required")
     def test_actual_core_process(self):
         client = AnimationCoreClient(Path(os.environ["WC4_ANIMATION_TEST_CLI"]))
@@ -200,6 +251,31 @@ class CoreBridgeTests(unittest.TestCase):
                 dialog.timeline.navigate.emit(ident, 0)
                 settle()
                 self.assertEqual(dialog.sample_data["draws"][0]["affine"][4], 10)
+                if "translate-world" in dialog.session.edit_capabilities:
+                    dialog.view.translate.emit(ident, 6.0, -2.0)
+                    settle()
+                    self.assertEqual(dialog.sample_data["draws"][0]["affine"][4:6], [16, -2])
+                    dialog.values["X"].setText("25")
+                    dialog.timeline.navigate.emit(ident, 3)
+                    settle()
+                    dialog.values["X"].setText("25")
+                    dialog.set_key()
+                    settle()
+                    dialog.timeline.toggle_key(ident, 0)
+                    dialog.timeline.toggle_key(ident, 3)
+                    dialog.timeline.shift_keys.emit(dialog.timeline.selected_keys(), 1)
+                    settle()
+                    self.assertEqual(set(dialog.timeline.tracks.key_sets[0]), {1, 4})
+                    dialog.undo()
+                    settle()
+                    self.assertEqual(set(dialog.timeline.tracks.key_sets[0]), {0, 3})
+                    dialog.undo()
+                    settle()
+                    dialog.undo()
+                    settle()
+                    dialog.timeline.navigate.emit(ident, 0)
+                    settle()
+                    self.assertEqual(dialog.sample_data["draws"][0]["affine"][4], 10)
                 dialog._toggle_play()
                 settle()
                 self.assertTrue(dialog.timer.isActive())

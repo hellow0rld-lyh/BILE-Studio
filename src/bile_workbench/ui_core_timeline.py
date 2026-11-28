@@ -11,9 +11,11 @@ class TrackModel(QAbstractTableModel):
         self.frames = 0
         self.key_sets = []
         self.playhead = 0
+        self.selected_keys = set()
 
     def replace(self, action):
         self.beginResetModel()
+        self.selected_keys.clear()
         self.tracks = action["Layers"]
         self.frames = action["FrameCount"]
         self.key_sets = [{k["Frame"]: k for k in l["Keys"]} for l in self.tracks]
@@ -39,6 +41,8 @@ class TrackModel(QAbstractTableModel):
         if role == Qt.ItemDataRole.TextAlignmentRole:
             return int(Qt.AlignmentFlag.AlignCenter)
         if role == Qt.ItemDataRole.BackgroundRole:
+            if (self.tracks[index.row()]["Id"], index.column()) in self.selected_keys:
+                return QColor("#a55c15")
             if index.column() == self.playhead:
                 return QColor("#354b68")
             if key:
@@ -62,6 +66,8 @@ class TrackModel(QAbstractTableModel):
 class CoreTrackTimeline(QTableView):
     navigate = Signal(str, int)
     move_key = Signal(str, int, int)
+    shift_keys = Signal(object, int)
+    selection_count = Signal(int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -74,10 +80,12 @@ class CoreTrackTimeline(QTableView):
         self.verticalHeader().setDefaultSectionSize(24)
         self.setMinimumHeight(130)
         self._pressed = None
+        self.batch_enabled = False
 
     def replace(self, action):
         self._pressed = None
         self.tracks.replace(action)
+        self.selection_count.emit(0)
 
     def sync(self, ident, frame):
         self.tracks.set_playhead(frame)
@@ -87,8 +95,36 @@ class CoreTrackTimeline(QTableView):
             self.setCurrentIndex(index)
             self.scrollTo(index, QAbstractItemView.ScrollHint.EnsureVisible)
 
+    def selected_keys(self):
+        return sorted(self.tracks.selected_keys)
+
+    def clear_key_selection(self):
+        self.tracks.selected_keys.clear()
+        self.viewport().update()
+        self.selection_count.emit(0)
+
+    def toggle_key(self, ident, frame):
+        if not self.batch_enabled:
+            return
+        selected = self.tracks.selected_keys
+        row = next((i for i, t in enumerate(self.tracks.tracks) if t["Id"] == ident), -1)
+        if row < 0 or frame not in self.tracks.key_sets[row]:
+            return
+        key = (ident, frame)
+        if key in selected:
+            selected.remove(key)
+        elif len(selected) < 256:
+            selected.add(key)
+        self.viewport().update()
+        self.selection_count.emit(len(selected))
+
     def mousePressEvent(self, event):
         index = self.indexAt(event.position().toPoint())
+        if self.batch_enabled and index.isValid() and event.button() == Qt.MouseButton.LeftButton and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            self._pressed = None
+            self.toggle_key(self.tracks.tracks[index.row()]["Id"], index.column())
+            event.accept()
+            return
         self._pressed = (index.row(), index.column()) if index.isValid() and event.button() == Qt.MouseButton.LeftButton else None
         super().mousePressEvent(event)
 
@@ -103,6 +139,9 @@ class CoreTrackTimeline(QTableView):
             return
         ident = self.tracks.tracks[row]["Id"]
         if row == index.row() and col != index.column() and col in self.tracks.key_sets[row]:
-            self.move_key.emit(ident, col, index.column())
+            if self.batch_enabled and (ident, col) in self.tracks.selected_keys:
+                self.shift_keys.emit(self.selected_keys(), index.column() - col)
+            else:
+                self.move_key.emit(ident, col, index.column())
         else:
             self.navigate.emit(self.tracks.tracks[index.row()]["Id"], index.column())

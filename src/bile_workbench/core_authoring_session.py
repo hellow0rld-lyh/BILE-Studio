@@ -19,6 +19,8 @@ class CoreAuthoringSession:
             if self.portable_input:
                 project = client.unpack_project(project, self.root / "assets")
             client.save_as(project, self.current)
+            advertised = client.probe().get("editCapabilities", [])
+            self.edit_capabilities = frozenset(x for x in advertised if isinstance(x, str)) if isinstance(advertised, list) else frozenset()
         except Exception:
             self.temp.cleanup()
             raise
@@ -36,11 +38,19 @@ class CoreAuthoringSession:
         output = self.root / (ident + ".wc4anim.json")
         batch.write_text(json.dumps({"schema": "WC4SpriteAuthoringBatch/v1", "operations": operations},
                                     ensure_ascii=False, allow_nan=False), encoding="utf-8")
-        self.client.edit(self.current, batch, output)
+        try:
+            self.client.edit(self.current, batch, output)
+        finally:
+            batch.unlink(missing_ok=True)
+        discarded = self.undo_stack[:-49] if len(self.undo_stack) >= 50 else []
+        discarded += self.redo_stack
         self.undo_stack.append(self.current)
         self.undo_stack = self.undo_stack[-50:]
         self.redo_stack.clear()
         self.current = output
+        for path in discarded:
+            if path != self.current and path not in self.undo_stack:
+                path.unlink(missing_ok=True)
 
     def undo(self) -> None:
         if self.undo_stack:

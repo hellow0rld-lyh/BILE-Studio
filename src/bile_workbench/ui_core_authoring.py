@@ -54,11 +54,35 @@ def render_sample(scene: QGraphicsScene, sample: dict, atlas=None, cache=None):
 
 
 class CoreCanvas(QGraphicsView):
-    """Keep a stable camera while scrubbing; zoom around the pointer."""
+    """Keep a stable camera while scrubbing; emit core translation intents."""
+    translate = Signal(str, float, float)
     def __init__(self, scene):
         super().__init__(scene)
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
+        self.translation_enabled = False
+        self._drag = None
+
+    def mousePressEvent(self, event):
+        self._drag = None
+        if self.translation_enabled and event.button() == Qt.MouseButton.LeftButton:
+            item = self.itemAt(event.position().toPoint())
+            if item is not None and item.data(0) is not None:
+                point = event.position().toPoint()
+                self._drag = (item.data(0), point, self.mapToScene(point))
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        drag, self._drag = self._drag, None
+        super().mouseReleaseEvent(event)
+        if drag is None or not self.translation_enabled or event.button() != Qt.MouseButton.LeftButton:
+            return
+        ident, start, scene_start = drag
+        end = event.position().toPoint()
+        if (end - start).manhattanLength() < 3:
+            return
+        delta = self.mapToScene(end) - scene_start
+        self.translate.emit(ident, delta.x(), delta.y())
 
     def wheelEvent(self, event):
         current = self.transform().m11()
@@ -142,11 +166,25 @@ class CoreVisualDialog(QDialog):
         self._camera_has_draws = False
         self.view.setBackgroundBrush(Qt.GlobalColor.darkGray)
         self.scene.selectionChanged.connect(self._select_draw)
+        self.view.translate.connect(self._translate_world)
         layout.addWidget(self.view, 1)
         self.timeline = CoreTrackTimeline(self)
         layout.addWidget(self.timeline)
         self.timeline.navigate.connect(self._track_navigate)
         self.timeline.move_key.connect(self._track_move)
+        self.timeline.shift_keys.connect(self._shift_keys)
+        group = QHBoxLayout()
+        self.group_status = QLabel("Ctrl-click keys to select a group")
+        group.addWidget(self.group_status, 1)
+        self.shift_button = QPushButton("Shift selected keys")
+        self.shift_button.setEnabled(False)
+        self.shift_button.clicked.connect(lambda: self._safe(self._shift_prompt))
+        group.addWidget(self.shift_button)
+        self.clear_selection_button = QPushButton("Clear selection")
+        self.clear_selection_button.clicked.connect(self.timeline.clear_key_selection)
+        group.addWidget(self.clear_selection_button)
+        layout.addLayout(group)
+        self.timeline.selection_count.connect(self._key_selection_changed)
         self.track_zoom = QSlider(Qt.Orientation.Horizontal)
         self.track_zoom.setRange(18, 64)
         self.track_zoom.setValue(30)
@@ -244,6 +282,10 @@ class CoreVisualDialog(QDialog):
 
     def _opened(self, session):
         self.session = session
+        self.timeline.batch_enabled = "shift-keys" in session.edit_capabilities
+        self.view.translation_enabled = "translate-world" in session.edit_capabilities
+        if not self.timeline.batch_enabled:
+            self.group_status.setText("Group editing requires a newer core SDK.")
         self.panel.setEnabled(True)
         self._refresh()
 
@@ -376,6 +418,41 @@ class CoreVisualDialog(QDialog):
             self._refresh()
         self._start(lambda: self.session.edit([dict(kind="move-key", action=action,
             layer=ident, frame=source, target=target)]), moved)
+
+    def _key_selection_changed(self, count):
+        if not self.timeline.batch_enabled:
+            self.group_status.setText("Group editing requires a newer core SDK.")
+            self.shift_button.setEnabled(False)
+            return
+        self.group_status.setText(f"{count} selected keys · Ctrl-click to toggle")
+        self.shift_button.setEnabled(count > 0)
+
+    def _shift_prompt(self):
+        selected = self.timeline.selected_keys()
+        if not selected:
+            return
+        delta, ok = QInputDialog.getInt(self, "Shift keys", "Frame offset", 1, -65534, 65534)
+        if ok and delta:
+            self._shift_keys(selected, delta)
+
+    def _shift_keys(self, selected, delta):
+        if self.job is not None or self.session is None or not self.timeline.batch_enabled:
+            return
+        if self.timer.isActive():
+            self.status.setText("Stop playback before editing.")
+            return
+        self._edit(dict(kind="shift-keys", action=self.actions.currentData(), delta=delta,
+                        selection=[dict(layer=ident, frame=frame) for ident, frame in selected]))
+
+    def _translate_world(self, ident, dx, dy):
+        if self.job is not None or self.session is None or "translate-world" not in self.session.edit_capabilities:
+            return
+        if self.timer.isActive():
+            self.status.setText("Stop playback before editing.")
+            return
+        self.layers.setCurrentIndex(self.layers.findData(ident))
+        self._edit(dict(kind="translate-world", action=self.actions.currentData(),
+                        layer=ident, frame=self.frame.value(), dx=dx, dy=dy))
 
     def _toggle_play(self):
         if self.timer.isActive():
