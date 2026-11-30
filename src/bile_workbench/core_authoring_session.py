@@ -191,6 +191,8 @@ class CoreAuthoringSession:
     def export(self, command, output: Path, donor: Path | None = None):
         if command not in ("sprite-plan", "sprite-bin", "sprite-zip"):
             raise CoreBridgeError("Unsupported export.")
+        if output.exists() or output.is_symlink():
+            raise CoreBridgeError("Choose a new output file, not a symbolic link.")
         output = output.resolve()
         if self.root == output or self.root in output.parents:
             raise CoreBridgeError("Choose a persistent export directory.")

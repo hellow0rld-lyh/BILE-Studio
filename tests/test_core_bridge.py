@@ -214,6 +214,27 @@ class CoreBridgeTests(unittest.TestCase):
                 self.assertEqual(output.read_bytes(), before)
                 with self.assertRaises(CoreBridgeError):
                     session.export("sprite-plan", session.root / "ephemeral.json")
+                donor_path = os.environ.get("WC4_ANIMATION_TEST_DONOR")
+                if donor_path:
+                    import uuid, zipfile
+                    session.edit([dict(kind="add-layer", action="action", sprite="body", frame=0, id=str(uuid.uuid4()))])
+                    donor = Path(donor_path)
+                    binary, bundle = root / "snapshot.bin", root / "snapshot.zip"
+                    session.export("sprite-bin", binary, donor)
+                    session.export("sprite-zip", bundle, donor)
+                    with zipfile.ZipFile(bundle) as z:
+                        self.assertEqual(z.read("atlas.bin"), binary.read_bytes())
+                        self.assertEqual(json.loads(z.read("research-manifest.json"))["nativeCompatibility"], "Unknown")
+                    self.assertTrue(session.dirty)
+                link = root / "output-link.json"
+                try:
+                    link.symlink_to(root / "not-created.json")
+                except OSError:
+                    pass
+                else:
+                    with self.assertRaises(CoreBridgeError):
+                        session.export("sprite-plan", link)
+                    self.assertFalse((root / "not-created.json").exists())
             finally:
                 session.close()
 
