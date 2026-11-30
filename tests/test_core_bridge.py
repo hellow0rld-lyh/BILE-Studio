@@ -189,6 +189,48 @@ class CoreBridgeTests(unittest.TestCase):
             canvas.close()
 
     @unittest.skipUnless(os.environ.get("WC4_ANIMATION_TEST_CLI"), "Explicit local qualified CLI required")
+    def test_key_clipboard_exact_basis_and_atomic_collision(self):
+        import uuid
+        from PIL import Image
+        from bile_workbench.core_authoring_session import CoreAuthoringSession
+        client = AnimationCoreClient(Path(os.environ["WC4_ANIMATION_TEST_CLI"]))
+        if "paste-keys" not in client.probe().get("editCapabilities", []):
+            self.skipTest("Clipboard capability unavailable")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            png = root / "body.png"
+            Image.new("RGBA", (2, 2), (100, 20, 50, 255)).save(png)
+            session = CoreAuthoringSession(client, None, [png])
+            try:
+                a, b = str(uuid.uuid4()), str(uuid.uuid4())
+                session.edit([dict(kind="add-layer", action="action", sprite="body", frame=0, id=a),
+                              dict(kind="add-layer", action="action", sprite="body", frame=1, id=b),
+                              dict(kind="transform-world", action="action", layer=a, frame=0, degrees=33, factor=1.7)])
+                layers = session.project["Actions"][0]["Layers"]
+                keys = [dict(layer=l["Id"], offset=l["Keys"][0]["Frame"], pose=l["Keys"][0]["Pose"],
+                             interpolate=l["Keys"][0]["Interpolate"]) for l in layers]
+                self.assertIsNotNone(keys[0]["pose"]["ImportedBasis"])
+                original = session.current
+                with self.assertRaises(CoreBridgeError):
+                    session.edit([dict(kind="paste-keys", action="action", start=0, keys=keys)])
+                self.assertEqual(session.current, original)
+                session.edit([dict(kind="paste-keys", action="action", start=5, keys=keys)])
+                result = session.project["Actions"][0]["Layers"]
+                self.assertEqual([l["Keys"][-1]["Frame"] for l in result], [5,6])
+                self.assertEqual([l["Keys"][-1]["Pose"] for l in result], [k["pose"] for k in keys])
+                before = session.current
+                with self.assertRaises(CoreBridgeError):
+                    session.edit([dict(kind="delete-keys", action="action", selection=[
+                        dict(layer=a,frame=5), dict(layer=b,frame=1), dict(layer=b,frame=6)])])
+                self.assertEqual(session.current, before)
+                session.edit([dict(kind="delete-keys", action="action", selection=[dict(layer=a,frame=5),dict(layer=b,frame=6)])])
+                self.assertEqual([len(l["Keys"]) for l in session.project["Actions"][0]["Layers"]], [1,1])
+                session.undo()
+                self.assertEqual(session.current,before)
+            finally:
+                session.close()
+
+    @unittest.skipUnless(os.environ.get("WC4_ANIMATION_TEST_CLI"), "Explicit local qualified CLI required")
     def test_core_atlas_filters_and_transactional_repack(self):
         import struct, zlib, uuid
         from PIL import Image
@@ -433,6 +475,27 @@ class CoreBridgeTests(unittest.TestCase):
                     dialog.undo()
                     settle()
                     self.assertEqual(dialog.sample_data["draws"][0]["affine"], [1,0,0,1,10,0])
+                if "paste-keys" in dialog.session.edit_capabilities:
+                    dialog.timeline.toggle_key(ident, 0)
+                    dialog._copy_keys()
+                    self.assertIsNotNone(dialog._key_clipboard)
+                    dialog._seek(5)
+                    settle()
+                    dialog._paste_keys()
+                    settle()
+                    self.assertEqual(set(dialog.timeline.tracks.key_sets[0]), {0,5})
+                    self.assertEqual(dialog.sample_data["draws"][0]["affine"][4], 10)
+                    dialog.timeline.toggle_key(ident, 5)
+                    dialog._delete_selected_keys()
+                    settle()
+                    self.assertEqual(set(dialog.timeline.tracks.key_sets[0]), {0})
+                    dialog.undo()
+                    settle()
+                    self.assertEqual(set(dialog.timeline.tracks.key_sets[0]), {0,5})
+                    dialog.undo()
+                    settle()
+                    dialog._seek(0)
+                    settle()
                 dialog._toggle_play()
                 settle()
                 self.assertTrue(dialog.timer.isActive())

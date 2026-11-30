@@ -13,7 +13,7 @@ from PySide6.QtCore import QThread, Signal, Qt, QTimer, QPointF, QRectF
 from PySide6.QtGui import QImage, QPixmap, QTransform, QColor, QPen, QShortcut, QKeySequence
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QGraphicsScene,
                                QGraphicsView, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-                               QMessageBox, QPushButton, QSpinBox, QSlider, QVBoxLayout, QWidget)
+                               QMessageBox, QPushButton, QSpinBox, QSlider, QSplitter, QVBoxLayout, QWidget)
 from .core_bridge import AnimationCoreClient
 from .ui_core_timeline import CoreTrackTimeline
 from .ui_core_atlas import AtlasPicker
@@ -281,16 +281,32 @@ class CoreVisualDialog(QDialog):
         self.canvas_mode.setEnabled(False)
         playback.addWidget(self.canvas_mode)
         self.canvas_mode.setToolTip("Drag sprite or anchor handles; Ctrl rotates, Shift scales.")
-        layout.addWidget(self.view, 1)
+        self.preview_splitter = QSplitter(Qt.Orientation.Vertical)
+        self.preview_splitter.setChildrenCollapsible(False)
+        self.preview_splitter.addWidget(self.view)
         self.timeline = CoreTrackTimeline(self)
-        layout.addWidget(self.timeline)
+        self.preview_splitter.addWidget(self.timeline)
+        self.preview_splitter.setStretchFactor(0, 3)
+        self.preview_splitter.setStretchFactor(1, 1)
+        self.preview_splitter.setSizes([270, 160])
+        layout.addWidget(self.preview_splitter, 1)
         self.timeline.navigate.connect(self._track_navigate)
         self.timeline.move_key.connect(self._track_move)
         self.timeline.shift_keys.connect(self._shift_keys)
         group = QHBoxLayout()
         self.group_status = QLabel("Ctrl-click keys to select a group")
-        group.addWidget(self.group_status, 1)
-        self.shift_button = QPushButton("Shift selected keys")
+        layout.addWidget(self.group_status)
+        self._key_clipboard = None
+        self.copy_keys_button = QPushButton("Copy keys")
+        self.paste_keys_button = QPushButton("Paste here")
+        self.delete_keys_button = QPushButton("Delete keys")
+        for button, callback in [(self.copy_keys_button, self._copy_keys),
+                                 (self.paste_keys_button, self._paste_keys),
+                                 (self.delete_keys_button, self._delete_selected_keys)]:
+            button.setEnabled(False)
+            button.clicked.connect(lambda checked=False, cb=callback: self._safe(cb))
+            group.addWidget(button)
+        self.shift_button = QPushButton("Shift keys")
         self.shift_button.setEnabled(False)
         self.shift_button.clicked.connect(lambda: self._safe(self._shift_prompt))
         group.addWidget(self.shift_button)
@@ -305,7 +321,9 @@ class CoreVisualDialog(QDialog):
                                   ("Right", lambda: self._step(1)), ("Home", lambda: self._seek(self.range_start.value())),
                                   ("End", lambda: self._seek(self.range_end.value())),
                                   ("PgUp", lambda: self._jump_key(-1)), ("PgDown", lambda: self._jump_key(1)),
-                                  ("Ctrl+Z", self.undo), ("Ctrl+Y", self.redo)]:
+                                  ("Ctrl+Z", self.undo), ("Ctrl+Y", self.redo),
+                                  ("Ctrl+C", self._copy_keys), ("Ctrl+V", self._paste_keys),
+                                  ("Delete", self._delete_selected_keys)]:
                 shortcut = QShortcut(QKeySequence(key), widget)
                 shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
                 shortcut.activated.connect(lambda cb=callback: self._safe(cb))
@@ -423,8 +441,7 @@ class CoreVisualDialog(QDialog):
         self.view.translation_enabled = "translate-world" in session.edit_capabilities
         self.view.transform_enabled = "transform-world" in session.edit_capabilities
         self.canvas_mode.setEnabled(self.view.transform_enabled)
-        if not self.timeline.batch_enabled:
-            self.group_status.setText("Group editing requires a newer core SDK.")
+        self._key_selection_changed(0)
         self.panel.setEnabled(True)
         self._refresh()
 
@@ -590,12 +607,56 @@ class CoreVisualDialog(QDialog):
         self._start(move, moved)
 
     def _key_selection_changed(self, count):
+        capable = self.session is not None and "paste-keys" in self.session.edit_capabilities
+        self.copy_keys_button.setEnabled(capable and count > 0)
+        self.paste_keys_button.setEnabled(capable and self._key_clipboard is not None)
+        self.delete_keys_button.setEnabled(self.session is not None and "delete-keys" in self.session.edit_capabilities and count > 0)
         if not self.timeline.batch_enabled:
             self.group_status.setText("Group editing requires a newer core SDK.")
             self.shift_button.setEnabled(False)
             return
         self.group_status.setText(f"{count} selected keys · Ctrl-click to toggle")
         self.shift_button.setEnabled(count > 0)
+
+    def _copy_keys(self):
+        if self.job is not None or self.session is None or self.timer.isActive():
+            return
+        if "paste-keys" not in self.session.edit_capabilities:
+            return
+        selected = self.timeline.selected_keys()
+        if not selected:
+            return
+        start = min(frame for _, frame in selected)
+        action = self._action()
+        layers = {layer["Id"]: layer for layer in action["Layers"]}
+        keys = []
+        for ident, frame in selected:
+            key = next(k for k in layers[ident]["Keys"] if k["Frame"] == frame)
+            keys.append(dict(layer=ident, offset=frame-start, pose=key["Pose"], interpolate=key["Interpolate"]))
+        self._key_clipboard = (action["Name"], keys)
+        self.paste_keys_button.setEnabled(True)
+        self.status.setText(f"Copied {len(keys)} keys · paste at playhead")
+
+    def _paste_keys(self):
+        if self.job is not None or self.session is None or self.timer.isActive() or self._key_clipboard is None:
+            return
+        if "paste-keys" not in self.session.edit_capabilities:
+            return
+        action, keys = self._key_clipboard
+        if action != self.actions.currentData():
+            raise ValueError("Paste into the original action; layer identities must match.")
+        self._edit(dict(kind="paste-keys", action=action, start=self.frame.value(), keys=keys))
+
+    def _delete_selected_keys(self):
+        if self.job is not None or self.session is None or self.timer.isActive():
+            return
+        if "delete-keys" not in self.session.edit_capabilities:
+            return
+        selected = self.timeline.selected_keys()
+        if not selected:
+            return
+        self._edit(dict(kind="delete-keys", action=self.actions.currentData(),
+                        selection=[dict(layer=ident, frame=frame) for ident, frame in selected]))
 
     def _shift_prompt(self):
         selected = self.timeline.selected_keys()
