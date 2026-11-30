@@ -122,6 +122,14 @@ class AnimationCoreClient:
             raise CoreBridgeError("Choose a new .wc4anim.json target.")
         return str(output.resolve())
 
+    def verify_bundle(self, path: Path) -> dict:
+        self._require("sprite-verify-bundle")
+        data = json.loads(self._run("sprite-verify-bundle", str(path.resolve(strict=True))))
+        if (data.get("schema") != "WC4SpriteBundleIntegrity/v1" or data.get("integrity") != "Passed"
+                or data.get("nativeCompatibility") != "Unknown" or data.get("verifiedFiles") != 4):
+            raise CoreBridgeError("Unexpected resource bundle integrity report.")
+        return data
+
     def preflight(self, project: Path) -> dict:
         self._require("sprite-preflight")
         data = json.loads(self._run("sprite-preflight", str(project.resolve(strict=True))))

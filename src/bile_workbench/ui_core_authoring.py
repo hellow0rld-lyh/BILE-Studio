@@ -393,7 +393,8 @@ class CoreVisualDialog(QDialog):
         layout.addLayout(export_row)
         self.preflight_button = QPushButton("Check project")
         self.export_button = QPushButton("Export current snapshot…")
-        for button, callback in [(self.preflight_button, self._preflight), (self.export_button, self._export_prompt)]:
+        self.verify_bundle_button = QPushButton("Verify resource ZIP")
+        for button, callback in [(self.preflight_button, self._preflight), (self.export_button, self._export_prompt), (self.verify_bundle_button, self._verify_bundle_prompt)]:
             button.setEnabled(False)
             button.clicked.connect(lambda checked=False, cb=callback: self._safe(cb))
             export_row.addWidget(button)
@@ -447,6 +448,7 @@ class CoreVisualDialog(QDialog):
         self.session = session
         self.preflight_button.setEnabled(session.preflight_enabled)
         self.export_button.setEnabled(session.preflight_enabled)
+        self.verify_bundle_button.setEnabled(session.bundle_verify_enabled)
         self.atlas_edit_button.setEnabled(session.atlas_enabled)
         self.timeline.batch_enabled = "shift-keys" in session.edit_capabilities
         self.view.translation_enabled = "translate-world" in session.edit_capabilities
@@ -874,6 +876,15 @@ class CoreVisualDialog(QDialog):
         layout.addWidget(close)
         self.status.setText("Project check passed · native compatibility Unknown")
         dialog.exec()
+
+    def _verify_bundle_prompt(self):
+        if self.session is None or not self.session.bundle_verify_enabled or self.job is not None:
+            return
+        self._stop_play(False)
+        path, _ = QFileDialog.getOpenFileName(self, "Existing research bundle", "", "ZIP (*.zip)")
+        if path:
+            self._start(lambda: self.session.client.verify_bundle(Path(path)),
+                        lambda report: self.status.setText(f"Bundle {report['resource']}: 4 files verified; native compatibility Unknown"))
 
     def _export_prompt(self):
         if self.session is None or not self.session.preflight_enabled or self.job is not None:

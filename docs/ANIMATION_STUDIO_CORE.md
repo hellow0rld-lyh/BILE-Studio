@@ -61,3 +61,7 @@ With the optional paste-keys/delete-keys capabilities, Ctrl-click existing keys 
 ### Project preflight and snapshot export
 
 With a core advertising sprite-preflight, Check project displays verified atlas dimensions, per-action frame/layer/key/draw counts and empty-frame warnings. Export current snapshot creates a research JSON plan, experimental BILE or resource ZIP directly from the current immutable editing snapshot, including unsaved edits. BIN/ZIP require an exact external donor/profile and explicit confirmation; native compatibility remains Unknown. New output only, outside ephemeral session storage; independently verify the output SHA-256 against the core receipt. Export does not mark the project saved. No game assets or core binaries are bundled.
+
+### Research bundle integrity
+
+A core advertising sprite-verify-bundle can read an existing research ZIP without extraction, check its four named payloads against the manifest and reject invalid paths, duplicate entries, oversized entries and mismatched hashes. The visual editor exposes Verify resource ZIP and checks newly exported resource bundles automatically. Integrity is not an authenticity signature or native-game qualification.

@@ -226,6 +226,15 @@ class CoreBridgeTests(unittest.TestCase):
                         self.assertEqual(z.read("atlas.bin"), binary.read_bytes())
                         self.assertEqual(json.loads(z.read("research-manifest.json"))["nativeCompatibility"], "Unknown")
                     self.assertTrue(session.dirty)
+                    if session.bundle_verify_enabled:
+                        self.assertEqual(client.verify_bundle(bundle)["verifiedFiles"], 4)
+                        tampered = root / "tampered.zip"
+                        with zipfile.ZipFile(bundle) as source, zipfile.ZipFile(tampered, "w") as output:
+                            for name in source.namelist():
+                                data = source.read(name)
+                                output.writestr(name, bytes([data[0] ^ 1]) + data[1:] if name == "atlas.bin" else data)
+                        with self.assertRaises(CoreBridgeError):
+                            client.verify_bundle(tampered)
                 link = root / "output-link.json"
                 try:
                     link.symlink_to(root / "not-created.json")

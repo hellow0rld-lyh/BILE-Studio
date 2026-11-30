@@ -72,6 +72,7 @@ class CoreAuthoringSession:
             info = client.probe()
             self.atlas_enabled = "sprite-atlas" in info["commands"]
             self.preflight_enabled = "sprite-preflight" in info["commands"]
+            self.bundle_verify_enabled = "sprite-verify-bundle" in info["commands"]
             advertised = info.get("editCapabilities", [])
             self.edit_capabilities = frozenset(x for x in advertised if isinstance(x, str)) if isinstance(advertised, list) else frozenset()
         except Exception:
@@ -204,6 +205,8 @@ class CoreAuthoringSession:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         if not result.startswith("SHA-256: " + digest + ";"):
             raise CoreBridgeError("Export hash readback mismatch.")
+        if command == "sprite-zip" and self.bundle_verify_enabled:
+            self.client.verify_bundle(output)
         return result
 
     def preview_frames(self, action: str):
