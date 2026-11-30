@@ -13,7 +13,7 @@ from PySide6.QtCore import QThread, Signal, Qt, QTimer, QPointF, QRectF
 from PySide6.QtGui import QImage, QPixmap, QTransform, QColor, QPen, QShortcut, QKeySequence
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QGraphicsScene,
                                QGraphicsView, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-                               QMessageBox, QPushButton, QSpinBox, QSlider, QSplitter, QVBoxLayout, QWidget)
+                               QMessageBox, QPushButton, QSpinBox, QSlider, QSplitter, QTextEdit, QVBoxLayout, QWidget)
 from .core_bridge import AnimationCoreClient
 from .ui_core_timeline import CoreTrackTimeline
 from .ui_core_atlas import AtlasPicker
@@ -389,6 +389,15 @@ class CoreVisualDialog(QDialog):
                 button = QPushButton(text)
                 button.clicked.connect(lambda checked=False, method=method: self._safe(method))
                 row.addWidget(button)
+        export_row = QHBoxLayout()
+        layout.addLayout(export_row)
+        self.preflight_button = QPushButton("Check project")
+        self.export_button = QPushButton("Export current snapshot…")
+        for button, callback in [(self.preflight_button, self._preflight), (self.export_button, self._export_prompt)]:
+            button.setEnabled(False)
+            button.clicked.connect(lambda checked=False, cb=callback: self._safe(cb))
+            export_row.addWidget(button)
+        export_row.addWidget(QLabel("Native compatibility: Unknown"))
         self.actions.currentIndexChanged.connect(self._action_changed)
         self.layers.currentIndexChanged.connect(self._fill_pose)
         self.frame.valueChanged.connect(self._sample)
@@ -436,6 +445,8 @@ class CoreVisualDialog(QDialog):
 
     def _opened(self, session):
         self.session = session
+        self.preflight_button.setEnabled(session.preflight_enabled)
+        self.export_button.setEnabled(session.preflight_enabled)
         self.atlas_edit_button.setEnabled(session.atlas_enabled)
         self.timeline.batch_enabled = "shift-keys" in session.edit_capabilities
         self.view.translation_enabled = "translate-world" in session.edit_capabilities
@@ -834,6 +845,60 @@ class CoreVisualDialog(QDialog):
 
     def _recovery_done(self, status):
         self.recovery_status.setText(status)
+
+    def _preflight(self):
+        if self.session is None or not self.session.preflight_enabled or self.job is not None:
+            return
+        self._stop_play(False)
+        self._start(self.session.preflight, self._show_preflight)
+
+    def _show_preflight(self, report):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Project check")
+        dialog.resize(680, 450)
+        layout = QVBoxLayout(dialog)
+        view = QTextEdit()
+        view.setReadOnly(True)
+        atlas = report["atlas"]
+        lines = [f"Authoring validation: {report['authoringValidation']}",
+                 "Native compatibility: Unknown; exact donor/profile required for experimental BIN/ZIP.",
+                 f"Atlas: {atlas['width']} × {atlas['height']}, {atlas['sprites']} sprites · 24 FPS", ""]
+        for a in report["actions"]:
+            lines.append(f"{a['name']}: {a['frames']} frames, {a['layers']} layers, {a['keys']} keys, {a['draws']} draws")
+            if a["emptyFrames"]:
+                lines.append(f"  Warning: {a['emptyFrames']} empty frames; first at {a['firstEmptyFrame']}")
+        view.setPlainText("\n".join(lines))
+        layout.addWidget(view)
+        close = QPushButton("Close")
+        close.clicked.connect(dialog.accept)
+        layout.addWidget(close)
+        self.status.setText("Project check passed · native compatibility Unknown")
+        dialog.exec()
+
+    def _export_prompt(self):
+        if self.session is None or not self.session.preflight_enabled or self.job is not None:
+            return
+        self._stop_play(False)
+        labels = ["Research plan (JSON)", "Experimental BILE (BIN)", "Experimental resource bundle (ZIP)"]
+        choice, ok = QInputDialog.getItem(self, "Export current snapshot", "Output type", labels, 0, False)
+        if not ok:
+            return
+        command, suffix = [("sprite-plan", ".json"), ("sprite-bin", ".bin"), ("sprite-zip", ".zip")][labels.index(choice)]
+        donor = None
+        if command != "sprite-plan":
+            if QMessageBox.question(self, "Experimental export", "Native compatibility is Unknown. Keep original-derived files private. Export a new isolated candidate?") != QMessageBox.StandardButton.Yes:
+                return
+            path, _ = QFileDialog.getOpenFileName(self, "Exact external donor/profile", "", "Donor/profile (*.bin *.json)")
+            if not path:
+                return
+            donor = Path(path)
+        target, _ = QFileDialog.getSaveFileName(self, "New output file", "", f"Output (*{suffix})")
+        if target:
+            self._export_snapshot(command, Path(target), donor)
+
+    def _export_snapshot(self, command, output, donor=None):
+        self._start(lambda: self.session.export(command, output, donor),
+                    lambda result: self.status.setText(result))
 
     def _edit(self, op):
         if self.timer.isActive():

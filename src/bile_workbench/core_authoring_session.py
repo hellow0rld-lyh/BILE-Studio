@@ -71,6 +71,7 @@ class CoreAuthoringSession:
             client.save_as(project, self.current)
             info = client.probe()
             self.atlas_enabled = "sprite-atlas" in info["commands"]
+            self.preflight_enabled = "sprite-preflight" in info["commands"]
             advertised = info.get("editCapabilities", [])
             self.edit_capabilities = frozenset(x for x in advertised if isinstance(x, str)) if isinstance(advertised, list) else frozenset()
         except Exception:
@@ -182,6 +183,25 @@ class CoreAuthoringSession:
     def save_portable(self, output: Path) -> str:
         result = self.client.pack_project(self.current, output)
         self.saved = self.current
+        return result
+
+    def preflight(self):
+        return self.client.preflight(self.current)
+
+    def export(self, command, output: Path, donor: Path | None = None):
+        if command not in ("sprite-plan", "sprite-bin", "sprite-zip"):
+            raise CoreBridgeError("Unsupported export.")
+        output = output.resolve()
+        if self.root == output or self.root in output.parents:
+            raise CoreBridgeError("Choose a persistent export directory.")
+        self.preflight()
+        result = self.client.execute(command, self.current, output, donor)
+        if not output.is_file():
+            raise CoreBridgeError("Core did not produce the requested output.")
+        with output.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        if not result.startswith("SHA-256: " + digest + ";"):
+            raise CoreBridgeError("Export hash readback mismatch.")
         return result
 
     def preview_frames(self, action: str):

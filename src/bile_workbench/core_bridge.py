@@ -122,6 +122,14 @@ class AnimationCoreClient:
             raise CoreBridgeError("Choose a new .wc4anim.json target.")
         return str(output.resolve())
 
+    def preflight(self, project: Path) -> dict:
+        self._require("sprite-preflight")
+        data = json.loads(self._run("sprite-preflight", str(project.resolve(strict=True))))
+        if (data.get("schema") != "WC4SpritePreflight/v1" or data.get("authoringValidation") != "Passed"
+                or data.get("nativeCompatibility") != "Unknown"):
+            raise CoreBridgeError("Unexpected preflight report.")
+        return data
+
     def execute(self, command: str, project: Path, output: Path | None = None,
                 donor: Path | None = None) -> str:
         if command not in COMMANDS:

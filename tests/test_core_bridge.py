@@ -189,6 +189,35 @@ class CoreBridgeTests(unittest.TestCase):
             canvas.close()
 
     @unittest.skipUnless(os.environ.get("WC4_ANIMATION_TEST_CLI"), "Explicit local qualified CLI required")
+    def test_snapshot_preflight_and_export(self):
+        from PIL import Image
+        from bile_workbench.core_authoring_session import CoreAuthoringSession
+        client = AnimationCoreClient(Path(os.environ["WC4_ANIMATION_TEST_CLI"]))
+        if "sprite-preflight" not in client.probe()["commands"]:
+            self.skipTest("Preflight capability unavailable")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            png = root / "body.png"
+            Image.new("RGBA", (2, 2), (1, 2, 3, 255)).save(png)
+            session = CoreAuthoringSession(client, None, [png])
+            try:
+                report = session.preflight()
+                self.assertEqual(report["nativeCompatibility"], "Unknown")
+                self.assertEqual(report["actions"][0]["emptyFrames"], 24)
+                output = root / "plan.json"
+                result = session.export("sprite-plan", output)
+                self.assertIn("SHA-256", result)
+                self.assertTrue(session.dirty)
+                before = output.read_bytes()
+                with self.assertRaises(CoreBridgeError):
+                    session.export("sprite-plan", output)
+                self.assertEqual(output.read_bytes(), before)
+                with self.assertRaises(CoreBridgeError):
+                    session.export("sprite-plan", session.root / "ephemeral.json")
+            finally:
+                session.close()
+
+    @unittest.skipUnless(os.environ.get("WC4_ANIMATION_TEST_CLI"), "Explicit local qualified CLI required")
     def test_key_clipboard_exact_basis_and_atomic_collision(self):
         import uuid
         from PIL import Image
