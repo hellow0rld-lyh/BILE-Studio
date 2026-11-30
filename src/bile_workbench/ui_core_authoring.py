@@ -10,8 +10,8 @@ from functools import partial
 from PIL import Image
 import numpy as np
 from PySide6.QtCore import QThread, Signal, Qt, QTimer, QPointF, QRectF
-from PySide6.QtGui import QImage, QPixmap, QTransform, QColor, QPen
-from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFormLayout, QGraphicsScene,
+from PySide6.QtGui import QImage, QPixmap, QTransform, QColor, QPen, QShortcut, QKeySequence
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QGraphicsScene,
                                QGraphicsView, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
                                QMessageBox, QPushButton, QSpinBox, QSlider, QVBoxLayout, QWidget)
 from .core_bridge import AnimationCoreClient
@@ -20,7 +20,7 @@ from .ui_core_atlas import AtlasPicker
 from .core_authoring_session import CoreAuthoringSession, verified_atlas_bytes
 
 
-def render_sample(scene: QGraphicsScene, sample: dict, atlas=None, cache=None):
+def render_sample(scene: QGraphicsScene, sample: dict, atlas=None, cache=None, ghosts=()):
     """Render only core-resolved draw instructions; RGBA colour is packed little-endian."""
     if atlas is None:
         atlas = Image.open(io.BytesIO(verified_atlas_bytes(sample))).convert("RGBA")
@@ -31,7 +31,9 @@ def render_sample(scene: QGraphicsScene, sample: dict, atlas=None, cache=None):
     if cache is None:
         cache = {}
     poses = {p["id"]: p["pose"] for p in sample.get("poses", [])}
-    for order, draw in enumerate(sample["draws"]):
+    draws = [(d, opacity, True) for frame, opacity in ghosts for d in frame]
+    draws += [(d, 1.0, False) for d in sample["draws"]]
+    for order, (draw, opacity, ghost) in enumerate(draws):
         name, colour = draw["sprite"], draw["colour"]
         rect = rects[name]
         w, h = rect["width"], rect["height"]
@@ -49,7 +51,11 @@ def render_sample(scene: QGraphicsScene, sample: dict, atlas=None, cache=None):
         item = scene.addPixmap(cache[key])
         item.setTransform(QTransform(a, b, c, d, tx-a*w/2-c*h/2, ty-b*w/2-d*h/2))
         item.setZValue(order)
-        item.setData(0, draw.get("id"))
+        item.setOpacity(opacity)
+        item.setData(0, None if ghost else draw.get("id"))
+        if ghost:
+            item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+            continue
         pose = poses.get(draw.get("id")) or {}
         px, py = pose.get("PivotX", 0), pose.get("PivotY", 0)
         item.setData(1, QPointF(tx+a*px+c*py, ty+b*px+d*py))
@@ -110,7 +116,7 @@ class CoreCanvas(QGraphicsView):
         if event.button() == Qt.MouseButton.LeftButton:
             point = event.position().toPoint()
             world = self.mapToScene(point)
-            item = self.itemAt(point)
+            item = next((i for i in self.items(point) if i.data(0) is not None), None)
             mode = self.mode
             active = self._active_item()
             if self.transform_enabled and active is not None:
@@ -190,6 +196,8 @@ class CoreVisualDialog(QDialog):
         self._callback = None
         self._refreshing = False
         self.play_frames = None
+        self._preview_action = None
+        self._range_action = None
         self.play_atlas = None
         self.play_cache = {}
         self.timer = QTimer(self)
@@ -230,6 +238,34 @@ class CoreVisualDialog(QDialog):
         fit_button = QPushButton("Fit canvas")
         fit_button.clicked.connect(lambda: self.view.fit_content())
         playback.addWidget(fit_button)
+        options = QHBoxLayout()
+        layout.addLayout(options)
+        self.onion = QCheckBox("Onion skin")
+        self.onion.toggled.connect(self._preview_options_changed)
+        options.addWidget(self.onion)
+        self.ghost_count = QSpinBox()
+        self.ghost_count.setRange(1,3)
+        self.ghost_count.setValue(1)
+        self.ghost_count.valueChanged.connect(self._preview_options_changed)
+        options.addWidget(QLabel("Adjacent frames"))
+        options.addWidget(self.ghost_count)
+        self.range_start = QSpinBox()
+        self.range_end = QSpinBox()
+        for label, widget in [("In", self.range_start), ("Out", self.range_end)]:
+            options.addWidget(QLabel(label))
+            options.addWidget(widget)
+        self.range_start.valueChanged.connect(self._range_changed)
+        self.range_end.valueChanged.connect(self._range_changed)
+        self.loop = QCheckBox("Loop")
+        self.loop.setChecked(True)
+        options.addWidget(self.loop)
+        self.speed = QComboBox()
+        for name, fps in [("0.5×",12),("1×",24),("2×",48)]:
+            self.speed.addItem(name,fps)
+        self.speed.setCurrentIndex(1)
+        self.speed.currentIndexChanged.connect(lambda _: self.timer.setInterval(round(1000/self.speed.currentData())))
+        options.addWidget(self.speed)
+        options.addStretch(1)
         self.scene = QGraphicsScene(self)
         self.view = CoreCanvas(self.scene)
         self._camera_action = None
@@ -263,6 +299,18 @@ class CoreVisualDialog(QDialog):
         group.addWidget(self.clear_selection_button)
         layout.addLayout(group)
         self.timeline.selection_count.connect(self._key_selection_changed)
+        self.shortcuts = []
+        for widget in (self.view, self.timeline):
+            for key, callback in [("Space", self._toggle_play), ("Left", lambda: self._step(-1)),
+                                  ("Right", lambda: self._step(1)), ("Home", lambda: self._seek(self.range_start.value())),
+                                  ("End", lambda: self._seek(self.range_end.value())),
+                                  ("PgUp", lambda: self._jump_key(-1)), ("PgDown", lambda: self._jump_key(1)),
+                                  ("Ctrl+Z", self.undo), ("Ctrl+Y", self.redo)]:
+                shortcut = QShortcut(QKeySequence(key), widget)
+                shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+                shortcut.activated.connect(lambda cb=callback: self._safe(cb))
+                self.shortcuts.append(shortcut)
+
         self.track_zoom = QSlider(Qt.Orientation.Horizontal)
         self.track_zoom.setRange(18, 64)
         self.track_zoom.setValue(30)
@@ -412,6 +460,16 @@ class CoreVisualDialog(QDialog):
         self.timeline.replace(action)
         self.frame.setMaximum(action["FrameCount"]-1)
         self.slider.setMaximum(action["FrameCount"]-1)
+        maximum = action["FrameCount"]-1
+        full_range = self.range_start.value() == 0 and self.range_end.value() == self.range_end.maximum()
+        self.range_start.setRange(0, maximum)
+        self.range_end.setRange(0, maximum)
+        if self._range_action != action["Name"] or full_range:
+            self.range_start.setValue(0)
+            self.range_end.setValue(maximum)
+        elif self.range_start.value() > self.range_end.value():
+            self.range_start.setValue(self.range_end.value())
+        self._range_action = action["Name"]
         self._refreshing = False
         self._sample()
 
@@ -420,14 +478,30 @@ class CoreVisualDialog(QDialog):
             return
         self._stop_play(False)
         action, frame = self.actions.currentData(), self.frame.value()
-        self._start(lambda: self.session.sample(action, frame), self._show_sample)
+        onion = self.onion.isChecked()
+        def prepare():
+            sample = self.session.sample(action, frame)
+            frames = self.session.preview_frames(action) if onion else None
+            return sample, frames
+        self._start(prepare, self._show_preview)
+
+    def _show_preview(self, result):
+        sample, self._preview_action = result
+        self._show_sample(sample)
+
+    def _ghosts(self, frame, frames):
+        if frames is None or not self.onion.isChecked():
+            return []
+        return [(frames[i], (.22 if i < frame else .12)/abs(i-frame))
+                for i in range(max(0,frame-self.ghost_count.value()), min(len(frames),frame+self.ghost_count.value()+1))
+                if i != frame]
 
     def _show_sample(self, sample):
         self.sample_data = sample
         previous_bounds = self.scene.sceneRect()
         self._refreshing = True
         try:
-            render_sample(self.scene, sample)
+            render_sample(self.scene, sample, ghosts=self._ghosts(sample["frame"], self._preview_action))
         finally:
             self._refreshing = False
         action = sample["action"]
@@ -559,40 +633,90 @@ class CoreVisualDialog(QDialog):
         self._edit(dict(kind="transform-world", action=self.actions.currentData(),
                         layer=ident, frame=self.frame.value(), degrees=degrees, factor=factor))
 
+    def _preview_options_changed(self, *_):
+        if self._refreshing or self.session is None or self.job is not None:
+            return
+        if self.timer.isActive():
+            return
+        self._sample()
+
+    def _range_changed(self, *_):
+        if self._refreshing:
+            return
+        if self.range_start.value() > self.range_end.value():
+            if self.sender() == self.range_start:
+                self.range_end.setValue(self.range_start.value())
+            else:
+                self.range_start.setValue(self.range_end.value())
+
+    def _seek(self, frame):
+        if self.job is not None or self.session is None:
+            return
+        was_playing = self.timer.isActive()
+        self._stop_play(False)
+        target = max(0, min(frame,self.frame.maximum()))
+        if target != self.frame.value():
+            self.frame.setValue(target)
+        elif was_playing:
+            self._sample()
+
+    def _step(self, delta):
+        self._seek(self.frame.value()+delta)
+
+    def _jump_key(self, direction):
+        layer = self._layer()
+        if layer is None:
+            return
+        frame = self.frame.value()
+        candidates = [k["Frame"] for k in layer["Keys"] if (k["Frame"]-frame)*direction > 0]
+        if candidates:
+            self._seek(min(candidates) if direction > 0 else max(candidates))
+
     def _toggle_play(self):
         if self.timer.isActive():
             self._stop_play(True)
             return
-        if self.sample_data is None:
+        if self.sample_data is None or self.job is not None:
             return
         action = self.actions.currentData()
-        def prepare():
-            plan = self.session.plan()
-            frames = next(a["frames"] for a in plan["actions"] if a["name"] == action)
-            return frames
-        self._start(prepare, self._begin_play)
+        self._start(lambda: self.session.preview_frames(action), self._begin_play)
 
     def _begin_play(self, frames):
         self.play_frames = frames
         self.play_atlas = Image.open(io.BytesIO(verified_atlas_bytes(self.sample_data))).convert("RGBA")
         self.play_cache.clear()
         self.play.setText("Stop")
+        self.view.active_id = None
+        self.timer.setInterval(round(1000/self.speed.currentData()))
+        if not self.range_start.value() <= self.frame.value() <= self.range_end.value():
+            self._draw_play_frame(self.range_start.value())
         self.timer.start()
+
+    def _draw_play_frame(self, frame):
+        self._refreshing = True
+        try:
+            self.frame.setValue(frame)
+            self.timeline.sync(self.layers.currentData(), frame)
+            sample = {**self.sample_data, "frame": frame, "draws": self.play_frames[frame], "poses": []}
+            bounds = self.scene.sceneRect()
+            render_sample(self.scene, sample, self.play_atlas, self.play_cache,
+                          ghosts=self._ghosts(frame, self.play_frames))
+            self.scene.setSceneRect(bounds.united(self.scene.sceneRect()))
+            self.status.setText(f"Playback · {frame} · range {self.range_start.value()}–{self.range_end.value()} · {self.speed.currentData()} preview FPS")
+        finally:
+            self._refreshing = False
 
     def _tick(self):
         try:
-            frame = (self.frame.value() + 1) % len(self.play_frames)
-            self._refreshing = True
-            self.frame.setValue(frame)
-            self.timeline.sync(self.layers.currentData(), frame)
-            self._refreshing = False
-            sample = {**self.sample_data, "frame": frame, "draws": self.play_frames[frame]}
-            bounds = self.scene.sceneRect()
-            render_sample(self.scene, sample, self.play_atlas, self.play_cache)
-            self.scene.setSceneRect(bounds.united(self.scene.sceneRect()))
-            self.status.setText(f"Playback · {frame} / {len(self.play_frames)} · 24 FPS plan")
+            start, end = self.range_start.value(), self.range_end.value()
+            frame = self.frame.value()+1
+            if not start <= frame <= end:
+                if self.frame.value() >= end and not self.loop.isChecked():
+                    self._stop_play(True)
+                    return
+                frame = start
+            self._draw_play_frame(frame)
         except Exception as exc:
-            self._refreshing = False
             self._stop_play(False)
             self.status.setText("Preview rejected: " + str(exc))
 

@@ -79,6 +79,7 @@ class CoreAuthoringSession:
         self.saved = None if new_inputs is not None else self.current
         self.undo_stack: list[Path] = []
         self.redo_stack: list[Path] = []
+        self._preview_cache = None
         self.recovery_dir = None
         self.recovery_count = 0
         self.recovery_status = "Recovery off"
@@ -182,6 +183,15 @@ class CoreAuthoringSession:
         result = self.client.pack_project(self.current, output)
         self.saved = self.current
         return result
+
+    def preview_frames(self, action: str):
+        # A snapshot change (including undo/redo) invalidates the cached core plan.
+        key = (self.current, action)
+        if self._preview_cache is None or self._preview_cache[0] != key:
+            plan = self.plan()
+            frames = next(a["frames"] for a in plan["actions"] if a["name"] == action)
+            self._preview_cache = (key, frames)
+        return self._preview_cache[1]
 
     def plan(self) -> dict:
         output = self.root / (uuid.uuid4().hex + ".plan.json")
