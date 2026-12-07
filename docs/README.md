@@ -1,8 +1,15 @@
-# 文档索引
+# BILE Studio 文档
 
-本目录按使用任务组织。README 是项目首页；本页是技术文档导航。格式研究、编辑契约、桌面操作和历史增量说明分开维护，避免把“能解析”“能编辑”“离线验证通过”和“游戏内验收通过”混成一个状态。当前实现与 Reconstruction Animation Studio 目标能力的差距，以仓库根目录的 [BILE Workbench 能力矩阵](../CAPABILITY_MATRIX.md) 为准。
+## 新版入门
 
-## 先从这里开始
+- [使用手册](USER_GUIDE.md)：首次修改 BIN、WPF 动画制作、保存重开和排错。
+- [CLI 快速参考](CLI_GUIDE.md)：检查 BIN、验证计划及工程打包。
+- [开发与测试](DEVELOPMENT.md)：目录、Windows 构建、验证与发布边界。
+- [下载和启动](../README.md#快速启动) · [发行流程](../RELEASE_PROCESS.md) · [源码来源与许可](PROVENANCE.md)
+
+下方保留引入的 Workbench 格式研究、技术契约和历史文档，供查细节；其中旧版能力矩阵和增量报告是对应时期的快照，不代表 BILE Studio WPF/CLI 的现状。请从上面的新版手册开始。
+
+## 查阅 Workbench 技术资料
 
 | 你要做什么 | 建议阅读 |
 |---|---|
