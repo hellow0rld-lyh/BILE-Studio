@@ -14,7 +14,7 @@ from PySide6.QtGui import QImage, QPixmap, QTransform, QColor, QPen, QShortcut, 
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QGraphicsScene,
                                QGraphicsView, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
                                QMessageBox, QPushButton, QSpinBox, QSlider, QSplitter, QTextEdit, QVBoxLayout, QWidget)
-from .core_bridge import AnimationCoreClient
+from .core_bridge import AnimationCoreClient, CoreBridgeError, configured_core_executable
 from .ui_core_timeline import CoreTrackTimeline
 from .ui_core_atlas import AtlasPicker
 from .core_authoring_session import CoreAuthoringSession, verified_atlas_bytes
@@ -187,7 +187,7 @@ class CoreVisualDialog(QDialog):
     """A bounded authoring UI with real rendering and shared edit commands."""
     def __init__(self, client: AnimationCoreClient, project: Path | None, parent=None, new_inputs=None):
         super().__init__(parent)
-        self.setWindowTitle("Animation Studio Core · sprite authoring")
+        self.setWindowTitle("BILE Studio Core · sprite authoring")
         self.resize(1080, 760)
         self.setMinimumSize(740, 580)
         self.session = None
@@ -543,7 +543,7 @@ class CoreVisualDialog(QDialog):
         self._camera_action, self._camera_has_draws = action, has_draws
         self._fill_pose()
         self.status.setText(f"Frame {sample['frame']} · {len(sample['draws'])} draws · native compatibility Unknown")
-        self.setWindowTitle("Animation Studio Core · sprite authoring" + (" *" if self.session.dirty else ""))
+        self.setWindowTitle("BILE Studio Core · sprite authoring" + (" *" if self.session.dirty else ""))
 
     def _fill_pose(self, *_):
         if self._refreshing or self.session is None or self.sample_data is None:
@@ -1016,7 +1016,7 @@ class CoreVisualDialog(QDialog):
 
     def _saved(self, _):
         self.status.setText("Saved new project.")
-        self.setWindowTitle("Animation Studio Core · sprite authoring")
+        self.setWindowTitle("BILE Studio Core · sprite authoring")
 
     def save_as(self):
         if self.timer.isActive():
@@ -1047,14 +1047,23 @@ class CoreVisualDialog(QDialog):
 
 
 def open_core_visual(parent, create=False):
-    executable, _ = QFileDialog.getOpenFileName(parent, "Select trusted Core CLI", "", "Animation Studio CLI (WC4.AnimationStudio.Cli.exe)")
+    executable = configured_core_executable()
     if not executable:
+        executable, _ = QFileDialog.getOpenFileName(
+            parent, "Select trusted Core CLI", "", "BILE Studio CLI (WC4.AnimationStudio.Cli.exe WC4.AnimationStudio.Cli)"
+        )
+    if not executable:
+        return
+    try:
+        client = AnimationCoreClient(Path(executable))
+    except (OSError, CoreBridgeError) as exc:
+        QMessageBox.warning(parent, "BILE Studio Core", str(exc))
         return
     if create:
         images, _ = QFileDialog.getOpenFileNames(parent, "Select static PNGs (normalize to RGBA8)", "", "PNG (*.png)")
         if images:
-            CoreVisualDialog(AnimationCoreClient(Path(executable)), None, parent, [Path(x) for x in images]).exec()
+            CoreVisualDialog(client, None, parent, [Path(x) for x in images]).exec()
         return
     project, _ = QFileDialog.getOpenFileName(parent, "Select authoring project", "", "Animation projects (*.wc4anim.json *.wc4anim.zip)")
     if project:
-        CoreVisualDialog(AnimationCoreClient(Path(executable)), Path(project), parent).exec()
+        CoreVisualDialog(client, Path(project), parent).exec()

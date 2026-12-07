@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>WC4.Runtime.AnimationPresentation</AssemblyName>
+    <RootNamespace>WC4.Runtime.AnimationPresentation</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Format/WC4.Runtime.AnimationData.csproj" />
+  </ItemGroup>
+</Project>

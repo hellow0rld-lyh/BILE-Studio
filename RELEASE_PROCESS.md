@@ -1,49 +1,48 @@
-# BILE Workbench — Release Process
+# BILE Studio build and release
 
-## Before tagging
+## Verify a source revision
 
-1. Start from a clean `main` worktree and verify the full HEAD.
-2. Read `PRODUCT_GOVERNANCE.md`.
-3. Update `pyproject.toml` and `src/bile_workbench/__init__.py` to the same PEP 440 version.
-4. Add a changelog entry and `release-notes/vX.Y.Z-<channel>.N.md` for a pre-release.
-5. Verify that the release contains no original game resources, private fixtures, credentials, generated candidates or signing material.
-6. Run the local checks available in the development environment:
+Build the independent solution on Windows with the .NET 8 SDK. Run the managed
+tests and the Python suite against the executable from that build.
 
 ```powershell
-python -m compileall -q src tests
+dotnet build BILE.Studio.sln -c Release
+dotnet test BILE.Studio.sln -c Release --no-build
+$env:QT_QPA_PLATFORM = 'offscreen'
+$env:WC4_ANIMATION_TEST_CLI = (Resolve-Path dotnet/src/Cli/bin/Release/net8.0/WC4.AnimationStudio.Cli.exe).Path
 python -m pip check
-python -m unittest discover -s tests -v
+python -m unittest discover -s tests
+python tools/validate_repository_boundary.py
 git diff --check
 ```
 
-Local test results must identify the actual Python version. The canonical supported matrix is Windows Python 3.11, 3.12 and 3.13 in GitHub Actions.
+The Windows CI workflow tests Python 3.11–3.13 and builds the one-folder
+PySide6 application. The imported Workbench release tag v0.1.0-rc.1 identifies
+the old public MIT release. Keep its commit and tag immutable.
 
-## CI and publication
+## Build local candidates
 
-A push of a version tag runs the Windows CI workflow: unit tests on Python 3.11/3.12/3.13; Windows x64 one-folder PyInstaller build on Python 3.11; executable and required theme-resource checks; and, for prerelease tags only, download of the build artifact from that exact workflow run, ZIP creation, SHA-256 generation, draft GitHub pre-release creation, asset upload and publication.
+Run packaging/build_studio_windows.ps1 on Windows to build one candidate with
+PySide6, CLI and WPF in dist/BILEStudio. Keep the directory layout and license
+notices together. The CLI requires the .NET 8 runtime. WPF requires the Windows
+Desktop .NET 8 runtime.
 
-The workflow validates the tag format and requires a matching release note at `release-notes/<tag>.md`. Published assets:
+Open PySide6/BILEWorkbench.exe or Wpf/WC4.AnimationStudio.Editor.exe. To use
+the shared Core features from PySide6, choose Cli/WC4.AnimationStudio.Cli.exe
+when prompted or set BILE_CORE_CLI to its full path. The existing
+packaging/build_windows.ps1 entry point also builds PySide6 alone.
 
-- `BILEWorkbench-Windows-x64.zip` — complete one-folder bundle;
-- `BILEWorkbench-Windows-x64.zip.sha256` — SHA-256 checksum.
+## Publication approval
 
-If asset creation/upload fails, the workflow must not publish a partial release. A remaining draft is a recovery item and must be inspected before retrying.
+CI builds and tests candidates. A formal release requires separate
+authorization for the destination, version and artifacts. Before a release,
+record the exact source commit and artifact SHA-256s, review the complete
+distribution for private or original game assets, and verify the bundled
+third-party license notices and corresponding-source obligations for the
+specific dependency versions. See [product governance](PRODUCT_GOVERNANCE.md)
+and [provenance](docs/PROVENANCE.md).
 
-## User installation
-
-The Windows release is a portable one-folder bundle, not an installer:
-
-1. Download the ZIP and its checksum file.
-2. Verify the ZIP SHA-256 against the checksum file.
-3. Extract the entire directory.
-4. Run `BILEWorkbench.exe` from the extracted `BILEWorkbench` directory.
-
-Do not copy the EXE out of its folder; Qt and application resources are bundled alongside it. The build is unsigned. Windows SmartScreen or antivirus may show an unfamiliar-app warning. No automatic updater is provided.
-
-## Release status language
-
-Release notes must distinguish automated tests from tests skipped because private fixtures are unavailable; package build success from real desktop launch/interaction; and offline format/candidate validation from target-game acceptance. Never describe a build-only result as “fully tested”, “game verified” or “stable”. Stable releases require a recorded human desktop acceptance. Game-specific behavior claims require separate target-game acceptance.
-
-## Corrections
-
-Never move or reuse a published tag. For a broken pre-release, publish a new incremented prerelease tag with corrected notes. If a release workflow leaves a draft, inspect its tag and uploaded assets before retrying; do not delete evidence or silently replace assets.
+Report automated passes, fixture-dependent skips, desktop interaction and
+target-game acceptance separately. Describe an unsigned build as unsigned.
+Stable releases require recorded human desktop acceptance. Target-game claims
+require evidence for the exact compatible format or game scope.

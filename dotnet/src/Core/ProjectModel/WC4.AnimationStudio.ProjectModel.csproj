@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>WC4.AnimationStudio.ProjectModel</AssemblyName>
+    <RootNamespace>WC4.AnimationStudio.ProjectModel</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Contracts/WC4.AnimationStudio.Core.csproj" />
+  </ItemGroup>
+</Project>

@@ -20,3 +20,9 @@ incoming/
 
 # Optional generated theme archives; source presets live under plugins/.
 plugin_packages/
+
+# .NET build and test outputs
+bin/
+obj/
+TestResults/
+.vs/

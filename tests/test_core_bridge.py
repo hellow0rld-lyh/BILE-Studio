@@ -14,6 +14,20 @@ from bile_workbench.core_bridge import AnimationCoreClient, CoreBridgeError, SCH
 
 
 class CoreBridgeTests(unittest.TestCase):
+    def test_core_dialog_prefills_explicit_cli(self):
+        from PySide6.QtWidgets import QApplication
+        from bile_workbench.ui_core_bridge import AnimationCoreDialog
+
+        app = QApplication.instance() or QApplication([])
+        cli = str(Path("built-cli") / "WC4.AnimationStudio.Cli.exe")
+        with patch.dict(os.environ, {"BILE_CORE_CLI": cli}):
+            dialog = AnimationCoreDialog()
+            try:
+                self.assertEqual(dialog.exe.text(), cli)
+            finally:
+                dialog.close()
+                app.processEvents()
+
     def test_protocol_and_no_overwrite(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

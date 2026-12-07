@@ -1,8 +1,9 @@
-"""Opt-in, versioned Animation Studio CLI consumer. No WC4 source dependency."""
+"""Versioned BILE Studio CLI client."""
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -17,11 +18,18 @@ class CoreBridgeError(RuntimeError):
     pass
 
 
+def configured_core_executable() -> str:
+    """Use an explicitly configured executable without searching PATH or the project."""
+    return os.environ.get("BILE_CORE_CLI", "")
+
+
 class AnimationCoreClient:
     def __init__(self, executable: Path):
         self.executable = executable.resolve(strict=True)
-        if not self.executable.is_file() or self.executable.name.lower() != "wc4.animationstudio.cli.exe":
-            raise CoreBridgeError("Select the trusted Animation Studio CLI executable, not a project or script.")
+        if not self.executable.is_file() or self.executable.name.lower() not in (
+            "wc4.animationstudio.cli.exe", "wc4.animationstudio.cli"
+        ):
+            raise CoreBridgeError("Select the trusted BILE Studio CLI executable.")
 
     def _run(self, *args: str) -> str:
         try:

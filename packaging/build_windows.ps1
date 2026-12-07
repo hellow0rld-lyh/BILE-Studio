@@ -6,7 +6,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-if ($env:OS -ne "Windows_NT") {
+if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
     throw "This packaging script must run on Windows."
 }
 
@@ -18,6 +18,7 @@ $SpecPath = Join-Path $BuildRoot "spec"
 $PluginSource = Join-Path $Root "plugins"
 $ReadmeSource = Join-Path $Root "README.md"
 $LicenseSource = Join-Path $Root "LICENSE"
+$LegacyLicenseDir = Join-Path $Root "LICENSES"
 
 Push-Location $Root
 try {
@@ -47,6 +48,7 @@ try {
         "--add-data", "${PluginSource};plugins",
         "--add-data", "${ReadmeSource};.",
         "--add-data", "${LicenseSource};.",
+        "--add-data", "${LegacyLicenseDir};LICENSES",
         "--distpath", $DistRoot,
         "--workpath", $WorkPath,
         "--specpath", $SpecPath,
@@ -83,7 +85,20 @@ try {
         }
     }
 
-    Write-Host "BILE Workbench Windows bundle created:"
+    $LicenseRoot = Join-Path $BundleRoot "_internal"
+    if (-not (Test-Path -LiteralPath $LicenseRoot -PathType Container)) {
+        $LicenseRoot = $BundleRoot
+    }
+    foreach ($RequiredLicense in @(
+        (Join-Path $LicenseRoot "LICENSE"),
+        (Join-Path $LicenseRoot "LICENSES\\MIT.txt")
+    )) {
+        if (-not (Test-Path -LiteralPath $RequiredLicense -PathType Leaf)) {
+            throw "Bundled license notice is missing: $RequiredLicense"
+        }
+    }
+
+    Write-Host "BILE-Studio legacy PySide6 Windows bundle created:"
     Write-Host "  $Executable"
     Write-Host "  Plugins: $PluginRoot"
 }

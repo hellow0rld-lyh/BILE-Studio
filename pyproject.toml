@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,6 +8,8 @@ version = "0.1.0rc1"
 description = "A PySide6 workbench for EasyTech BILE animation triplets"
 readme = "README.md"
 authors = [{ name = "3136818780" }]
+license = "GPL-3.0-only"
+license-files = ["LICENSE", "LICENSES/MIT.txt"]
 requires-python = ">=3.11"
 dependencies = [
   "PySide6>=6.8",

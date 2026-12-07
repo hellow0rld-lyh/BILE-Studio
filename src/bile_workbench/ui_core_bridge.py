@@ -3,7 +3,7 @@ from pathlib import Path
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout,
                                QLabel, QLineEdit, QMessageBox, QPushButton, QTextEdit, QVBoxLayout)
-from .core_bridge import AnimationCoreClient
+from .core_bridge import AnimationCoreClient, configured_core_executable
 
 
 class CoreJob(QThread):
@@ -38,14 +38,15 @@ class CoreJob(QThread):
 class AnimationCoreDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Animation Studio Core · experimental")
+        self.setWindowTitle("BILE Studio Core · experimental")
         self.resize(760, 550)
         self.job = None
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel("Use a locally installed, trusted Animation Studio CLI. Native game compatibility is Unknown."))
+        layout.addWidget(QLabel("Choose a trusted BILE Studio CLI. Native game compatibility is Unknown."))
         form = QFormLayout()
         layout.addLayout(form)
-        self.exe = self._path(form, "Core executable", "Animation Studio CLI (WC4.AnimationStudio.Cli.exe)", False)
+        self.exe = self._path(form, "Core executable", "BILE Studio CLI (WC4.AnimationStudio.Cli.exe WC4.AnimationStudio.Cli)", False)
+        self.exe.setText(configured_core_executable())
         self.project = self._path(form, "Authoring project", "Authoring project (*.wc4anim.json)", False)
         self.mode = QComboBox()
         self.mode.addItems(["sprite-new", "sprite-edit", "sprite-validate", "sprite-plan", "sprite-bin", "sprite-zip", "sprite-profile", "sprite-pack-project", "sprite-unpack-project"])

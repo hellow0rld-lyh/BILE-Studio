@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>WC4.AnimationStudio.Core</AssemblyName>
+    <RootNamespace>WC4.AnimationStudio.Core</RootNamespace>
+  </PropertyGroup>
+</Project>

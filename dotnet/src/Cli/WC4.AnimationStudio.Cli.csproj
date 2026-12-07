@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>WC4.AnimationStudio.Cli</AssemblyName>
+    <RootNamespace>WC4.AnimationStudio.Cli</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Core/Contracts/WC4.AnimationStudio.Core.csproj" />
+    <ProjectReference Include="../Core/ProjectModel/WC4.AnimationStudio.ProjectModel.csproj" />
+    <ProjectReference Include="../Core/Compiler/WC4.AnimationStudio.Compiler.csproj" />
+  </ItemGroup>
+</Project>

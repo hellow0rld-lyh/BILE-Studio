@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>WC4.AnimationStudio.Compiler</AssemblyName>
+    <RootNamespace>WC4.AnimationStudio.Compiler</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="WC4.AnimationStudio.Tests" />
+    <InternalsVisibleTo Include="WC4.AnimationStudio.Editor" />
+    <ProjectReference Include="../Contracts/WC4.AnimationStudio.Core.csproj" />
+    <ProjectReference Include="../ProjectModel/WC4.AnimationStudio.ProjectModel.csproj" />
+    <ProjectReference Include="../Format/WC4.Runtime.AnimationData.csproj" />
+    <ProjectReference Include="../Playback/WC4.Runtime.AnimationPresentation.csproj" />
+  </ItemGroup>
+</Project>

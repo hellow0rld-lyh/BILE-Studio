@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>WC4.AnimationStudio.Editor</AssemblyName>
+    <RootNamespace>WC4.AnimationStudio.Editor</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Core/Contracts/WC4.AnimationStudio.Core.csproj" />
+    <ProjectReference Include="../Core/ProjectModel/WC4.AnimationStudio.ProjectModel.csproj" />
+    <ProjectReference Include="../Core/Compiler/WC4.AnimationStudio.Compiler.csproj" />
+  </ItemGroup>
+</Project>

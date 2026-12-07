@@ -1,19 +1,19 @@
-# BILE Workbench — Product Governance
+# BILE-Studio — Product Governance
 
-- Policy-ID: BILE-WORKBENCH-PRODUCT-001
+- Policy-ID: BILE-STUDIO-PRODUCT-001
 - Status: Active
-- Product-ID: bile-workbench
-- Product name: BILE Workbench
-- Repository: hellow0rld-lyh/EasyTech-BILE-PySide6-Desktop
+- Product-ID: bile-studio
+- Product name: BILE-Studio
+- Repository: BILE-Studio standalone distribution (legacy lineage: hellow0rld-lyh/EasyTech-BILE-PySide6-Desktop)
 - Product class: Independent desktop developer tool
-- License: MIT
-- Current release: v0.1.0-rc.1 (public pre-release, 2026-11-06)
+- License: GPL-3.0-only for the combined distribution and new changes; legacy MIT notice retained in LICENSES/MIT.txt
+- Legacy baseline: v0.1.0-rc.1 (public pre-release, 2026-11-06); no compliant BILE-Studio standalone release yet
 
 ## 1. Product identity and boundary
 
-BILE Workbench is an independently maintained Windows/Python/PySide6 desktop workbench for inspecting, previewing, diagnosing and conservatively editing EasyTech-style BILE animation resources. It also contains version-qualified, read-only Spine 3.8/4.1 analysis and preview capabilities where documented.
+BILE-Studio is an independently maintained Windows/Python/PySide6/.NET desktop workbench for inspecting, previewing, diagnosing and conservatively editing EasyTech-style BILE animation resources. It retains the legacy BILE Workbench UI and adds the separately bounded Animation Studio Core, CLI and WPF projects.
 
-This repository is its own product boundary. It is not a WC4 repository or SO Variant, is not part of the EasyTech sibling-title repository's shared BTLX product, and is not a GOG3 project. Similar game or file-format subject matter does not create a source, binary, package, runtime or build dependency between those projects. The owner-approved optional Animation Studio Core CLI integration is an explicitly selected external process with a versioned protocol; it is not a source or mandatory build dependency and does not bundle WC4 code or assets. Existing Workbench capabilities remain independent.
+This repository is its own product boundary. It is not a WC4 repository or SO Variant, is not part of the EasyTech sibling-title repository's shared BTLX product, and is not a GOG3 project. Similar game or file-format subject matter does not create a source, binary, package, runtime or build dependency between those projects. The approved standalone Core, CLI and WPF export was audited against the pinned public handoff and retains no WC4 Git history; private fixtures and game assets remain excluded. These source projects are part of this GPL-3.0-only combined distribution. The legacy Workbench remains independently usable through its existing Python/PySide6 layout.
 
 ## 2. Product scope
 
@@ -27,6 +27,7 @@ The product may own:
 - candidate comparison, diagnostics, experiment packaging and traceability;
 - theme plugins and the documented desktop UI;
 - documented read-only Spine evidence and preview paths.
+- Animation Studio Core domain libraries, the WC4.AnimationStudio.Cli protocol endpoint and the WPF authoring surface, subject to their explicit contracts and acceptance gates.
 
 The product does not claim unrestricted BILE reconstruction. New element creation, arbitrary frame insertion/deletion, string-table reordering, unsupported fields and other explicitly experimental operations remain unavailable or NoGo until separately qualified. Spine support must be described according to its actual read-only/static/preview scope; do not market it as a general Spine editor.
 
@@ -34,13 +35,16 @@ The canonical implementation/parity inventory is [CAPABILITY_MATRIX.md](CAPABILI
 
 ## 3. Data, licensing and third-party boundaries
 
-- Source code and project-authored documentation are distributed under the repository's MIT license.
+- The combined current distribution and all new BILE-Studio changes are distributed under GPL-3.0-only; the complete text is LICENSE.
+- LICENSES/MIT.txt is a byte-identical historical copy of the old public Workbench MIT notice from handoff commit 4b5210459f6b5b13ee8fff54d13867292dc4a7b0. It covers the legacy portion only and is shipped as a notice, not as a relicensing statement for new work.
+- Provenance, history and boundary rationale are recorded in docs/PROVENANCE.md.
 - Original game BIN/XML/atlas/image assets, APK/SO/DEX files, private fixtures, user projects and generated candidate resources are not included in public source or release assets.
 - The Project Model is reference-only: it references external assets rather than silently copying or redistributing them.
 - Do not bundle game assets merely to make a demo or test pass.
 - Preserve author attribution and all applicable third-party license notices.
-- EasyTech, Spine and other third-party names/marks belong to their respective owners. The project is an unofficial community tool and does not imply endorsement.
+- EasyTech, Spine, Qt and other third-party names/marks belong to their respective owners. The project is an unofficial community tool and does not imply endorsement.
 - Do not claim legal permission to redistribute game resources. Users remain responsible for rights to resources they supply or distribute.
+- Third-party runtime and build dependencies retain their upstream licenses; this repository's GPL license does not relicense them.
 
 ## 4. Versioning
 
