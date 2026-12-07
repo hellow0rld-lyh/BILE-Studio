@@ -58,11 +58,13 @@ class CoreAuthoringSession:
     def __init__(self, client: AnimationCoreClient, project: Path | None, new_inputs=None):
         self.client = client
         self.temp = tempfile.TemporaryDirectory(prefix="bile-core-authoring-")
-        self.root = Path(self.temp.name)
         self.portable_input = project is None or project.name.lower().endswith(".wc4anim.zip")
         self.atlas_revisions = 0
-        self.current = self.root / "initial.wc4anim.json"
         try:
+            # Windows can return a short-name alias for TEMP; use the same
+            # canonical base as the resolved export and atlas paths.
+            self.root = Path(self.temp.name).resolve(strict=True)
+            self.current = self.root / "initial.wc4anim.json"
             if project is None:
                 with prepared_sprite_pngs(list(new_inputs or []), self.root) as inputs:
                     project = client.edit_atlas(None, inputs, self.root / "assets")

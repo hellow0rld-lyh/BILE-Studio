@@ -14,6 +14,58 @@ from bile_workbench.core_bridge import AnimationCoreClient, CoreBridgeError, SCH
 
 
 class CoreBridgeTests(unittest.TestCase):
+    def test_authoring_session_canonicalizes_temporary_root(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from bile_workbench.core_authoring_session import CoreAuthoringSession
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            scratch = base / "scratch"
+            scratch.mkdir()
+            alias = base / "hop" / ".." / "scratch"
+            (base / "hop").mkdir()
+            self.assertNotEqual(alias, scratch)
+            source = base / "source.wc4anim.json"
+            source.touch()
+            temp = SimpleNamespace(name=str(alias), cleanup=Mock())
+            client = Mock()
+            client.probe.return_value = {"commands": []}
+
+            def save_snapshot(_source, snapshot):
+                snapshot.write_text(json.dumps({
+                    "AtlasXml": str(scratch / "atlas.xml"),
+                    "AtlasPng": str(scratch / "atlas.png"),
+                }), encoding="utf-8")
+
+            client.save_as.side_effect = save_snapshot
+            with patch("bile_workbench.core_authoring_session.tempfile.TemporaryDirectory", return_value=temp):
+                session = CoreAuthoringSession(client, source)
+            try:
+                with self.assertRaisesRegex(CoreBridgeError, "persistent export"):
+                    session.export("sprite-plan", alias / "plan.json")
+                with self.assertRaisesRegex(CoreBridgeError, "persistent recovery"):
+                    session.enable_recovery(alias)
+                self.assertTrue(session.needs_portable_save)
+                with self.assertRaisesRegex(CoreBridgeError, "portable archive"):
+                    session.save_as(base / "dangling.wc4anim.json")
+                client.preflight.assert_not_called()
+                client.execute.assert_not_called()
+                client.pack_project.assert_not_called()
+
+                # An authored snapshot using assets outside scratch is not
+                # forced into a portable archive, even when paths share a prefix.
+                sibling = scratch.with_name("scratch-persistent")
+                save_snapshot_data = {
+                    "AtlasXml": str(sibling / "atlas.xml"),
+                    "AtlasPng": str(sibling / "atlas.png"),
+                }
+                session.current.write_text(json.dumps(save_snapshot_data), encoding="utf-8")
+                self.assertFalse(session.needs_portable_save)
+            finally:
+                session.close()
+            temp.cleanup.assert_called_once_with()
+
     def test_core_dialog_prefills_explicit_cli(self):
         from PySide6.QtWidgets import QApplication
         from bile_workbench.ui_core_bridge import AnimationCoreDialog
