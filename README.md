@@ -2,8 +2,10 @@
 
 **BILE-Studio** 是面向 EasyTech 系列游戏动画资源的 Windows 桌面工作台与动画工程工具。它保留 BILE Workbench 的 PySide6 检查、预览、诊断和受限编辑能力，并在独立的 GPL-3.0-only 产品边界内接入 Animation Studio Core 的 .NET Core、CLI 和 WPF 工作流。
 
+> [BILE Studio v0.1.0-rc.2](https://github.com/hellow0rld-lyh/BILE-Studio/releases/tag/v0.1.0-rc.2) 提供 Windows 预览包与 SHA-256 校验文件。包内包含 .NET 程序集与完整源码，PySide6 依赖按 `START-HERE.md` 安装。
+
 > **Legacy Workbench baseline：** [v0.1.0-rc.1（旧版 MIT 公开预发布）](https://github.com/hellow0rld-lyh/EasyTech-BILE-PySide6-Desktop/releases/tag/v0.1.0-rc.1)
-> BILE Studio 当前源码采用 GPL-3.0-only。正式发行前需完成候选包依赖及许可复核。
+> BILE Studio 当前源码采用 GPL-3.0-only。随附旧版 MIT 通知。
 
 [Legacy Workbench Windows x64 download](https://github.com/hellow0rld-lyh/EasyTech-BILE-PySide6-Desktop/releases/download/v0.1.0-rc.1/BILEWorkbench-Windows-x64.zip) · [SHA-256 校验文件](https://github.com/hellow0rld-lyh/EasyTech-BILE-PySide6-Desktop/releases/download/v0.1.0-rc.1/BILEWorkbench-Windows-x64.zip.sha256) · [Legacy Releases](https://github.com/hellow0rld-lyh/EasyTech-BILE-PySide6-Desktop/releases)
 

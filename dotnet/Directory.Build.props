@@ -1,6 +1,7 @@
 <Project>
   <PropertyGroup>
     <Product>BILE Studio</Product>
+    <Version>0.1.0-rc.2</Version>
     <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>

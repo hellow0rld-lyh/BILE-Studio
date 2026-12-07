@@ -32,6 +32,15 @@ the shared Core features from PySide6, choose Cli/WC4.AnimationStudio.Cli.exe
 when prompted or set BILE_CORE_CLI to its full path. The existing
 packaging/build_windows.ps1 entry point also builds PySide6 alone.
 
+## Build the Windows preview ZIP
+
+The CI packaging job verifies the frozen local candidate, then runs
+packaging/build_release_preview.ps1 from the same clean commit. This produces
+a ZIP and SHA-256 with framework-dependent CLI and WPF assemblies, matching
+source and PySide6 setup instructions. Install .NET, Python and PySide6
+dependencies separately. The frozen PyInstaller candidate stays in the build
+environment pending a separate review of its third-party binaries.
+
 ## Publication approval
 
 CI builds and tests candidates. A formal release requires separate

@@ -2,6 +2,12 @@
 
 Notable user-facing changes are recorded here. Versioned sections describe the corresponding tagged source; documentation-only changes made after a tag are listed under Unreleased.
 
+## [0.1.0-rc.2]
+
+- Introduced the standalone GPL-3.0-only BILE Studio distribution with a shared .NET Core, CLI, WPF editor and PySide6 Workbench.
+- Preserved the original Workbench's MIT history and notice, project compatibility, Existing-BILE byte preservation and the structure-generation NoGo.
+- Added a Windows preview with framework-dependent managed applications and the full PySide6 source. Qt, Python and Python package dependencies install separately.
+
 ## [Unreleased]
 
 - Reworked the project README around installation, first use, supported workflows and explicit safety boundaries.

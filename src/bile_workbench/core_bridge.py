@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -27,14 +28,20 @@ class AnimationCoreClient:
     def __init__(self, executable: Path):
         self.executable = executable.resolve(strict=True)
         if not self.executable.is_file() or self.executable.name.lower() not in (
-            "wc4.animationstudio.cli.exe", "wc4.animationstudio.cli"
+            "wc4.animationstudio.cli.exe", "wc4.animationstudio.cli", "wc4.animationstudio.cli.dll"
         ):
-            raise CoreBridgeError("Select the trusted BILE Studio CLI executable.")
+            raise CoreBridgeError("Select the trusted BILE Studio CLI executable or managed assembly.")
 
     def _run(self, *args: str) -> str:
+        command = [str(self.executable), *args]
+        if self.executable.suffix.lower() == ".dll":
+            runtime = shutil.which("dotnet")
+            if runtime is None:
+                raise CoreBridgeError("Install the .NET 8 runtime and make dotnet available on PATH.")
+            command.insert(0, runtime)
         try:
             completed = subprocess.run(
-                [str(self.executable), *args], cwd=self.executable.parent,
+                command, cwd=self.executable.parent,
                 stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8",
                 errors="replace", timeout=120, shell=False,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),

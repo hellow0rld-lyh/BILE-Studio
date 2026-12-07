@@ -1050,7 +1050,7 @@ def open_core_visual(parent, create=False):
     executable = configured_core_executable()
     if not executable:
         executable, _ = QFileDialog.getOpenFileName(
-            parent, "Select trusted Core CLI", "", "BILE Studio CLI (WC4.AnimationStudio.Cli.exe WC4.AnimationStudio.Cli)"
+            parent, "Select trusted Core CLI", "", "BILE Studio CLI (WC4.AnimationStudio.Cli.exe WC4.AnimationStudio.Cli WC4.AnimationStudio.Cli.dll)"
         )
     if not executable:
         return

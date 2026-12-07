@@ -45,7 +45,7 @@ class AnimationCoreDialog(QDialog):
         layout.addWidget(QLabel("Choose a trusted BILE Studio CLI. Native game compatibility is Unknown."))
         form = QFormLayout()
         layout.addLayout(form)
-        self.exe = self._path(form, "Core executable", "BILE Studio CLI (WC4.AnimationStudio.Cli.exe WC4.AnimationStudio.Cli)", False)
+        self.exe = self._path(form, "Core executable", "BILE Studio CLI (WC4.AnimationStudio.Cli.exe WC4.AnimationStudio.Cli WC4.AnimationStudio.Cli.dll)", False)
         self.exe.setText(configured_core_executable())
         self.project = self._path(form, "Authoring project", "Authoring project (*.wc4anim.json)", False)
         self.mode = QComboBox()

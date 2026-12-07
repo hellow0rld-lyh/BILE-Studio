@@ -4,10 +4,10 @@
 - Status: Active
 - Product-ID: bile-studio
 - Product name: BILE-Studio
-- Repository: BILE-Studio standalone distribution (legacy lineage: hellow0rld-lyh/EasyTech-BILE-PySide6-Desktop)
+- Repository: hellow0rld-lyh/BILE-Studio (legacy lineage: hellow0rld-lyh/EasyTech-BILE-PySide6-Desktop)
 - Product class: Independent desktop developer tool
 - License: GPL-3.0-only for the combined distribution and new changes; legacy MIT notice retained in LICENSES/MIT.txt
-- Legacy baseline: v0.1.0-rc.1 (public pre-release, 2026-11-06); no compliant BILE-Studio standalone release yet
+- Legacy baseline: v0.1.0-rc.1 (public pre-release, 2026-11-06)
 
 ## 1. Product identity and boundary
 
@@ -75,7 +75,7 @@ A successful test suite does not prove desktop interaction. A successful Windows
 - Windows CI passes the supported Python matrix (3.11–3.13).
 - Windows x64 one-folder package is built and its executable and required bundled theme resources are checked.
 - Release ZIP and SHA-256 checksum are generated from that same CI run.
-- License/provenance review confirms no private or original game assets are included.
+- License/provenance review confirms no private or original game assets are included, and reviews any third-party components actually distributed in the release ZIP.
 - Notes explicitly state unsigned status, desktop-acceptance status and game-runtime-acceptance limits.
 
 A pre-release may be published before manual desktop/game acceptance only when those limits are plainly disclosed and no unsupported compatibility claim is made.
