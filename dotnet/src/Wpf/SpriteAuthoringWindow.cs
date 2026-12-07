@@ -91,7 +91,7 @@ public sealed partial class SpriteAuthoringWindow : Window
     private readonly Slider _zoomSlider = new() { Minimum = .25, Maximum = 8, Value = 2, Width = 130 };
     private readonly Canvas _preview = new() { Background = new SolidColorBrush(Color.FromRgb(35, 40, 48)), ClipToBounds = true };
     private readonly Canvas _timeline = new() { Background = new SolidColorBrush(Color.FromRgb(239, 242, 246)) };
-    private readonly TextBlock _status = new() { Text = "Load or create an atlas to start.", TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _status = new() { Text = "请先加载或新建图集。", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _frameLabel = new(), _atlasLabel = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Button _play = new() { Content = "播放" };
     private SpriteAction? Action => _project.Actions.ElementAtOrDefault(_action);
@@ -185,9 +185,9 @@ public sealed partial class SpriteAuthoringWindow : Window
         playback.Children.Add(_scrub);
         _ghostDepth.SelectionChanged += (_, _) => Render();
         _previewSpeed.SelectionChanged += (_, _) => _timer.Interval = TimeSpan.FromSeconds(1d / (_previewSpeed.SelectedItem is int fps ? fps : 24));
-        _loop.ToolTip = "Loop preview only; export remains 24 FPS";
-        _previewSpeed.ToolTip = "Preview FPS";
-        _ghostDepth.ToolTip = "Adjacent ghost frames on each side";
+        _loop.ToolTip = "仅循环预览；导出仍为 24 FPS";
+        _previewSpeed.ToolTip = "预览帧率";
+        _ghostDepth.ToolTip = "前后各显示多少帧残影";
         foreach (var control in new UIElement[] { _loop, _previewSpeed, _ghostDepth })
         { DockPanel.SetDock(control, Dock.Right); playback.Children.Insert(playback.Children.Count - 1, control); }
         var hsplit = new GridSplitter { HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
@@ -218,9 +218,9 @@ public sealed partial class SpriteAuthoringWindow : Window
         Add(right, "应用图层", ApplyLayer);
         right.Children.Add(Label("当前姿势 / 关键帧"));
         right.Children.Add(_sprite);
-        var labels = new[] { "X", "Y", "Rotation °", "Scale X", "Scale Y", "Shear", "Pivot X", "Pivot Y" };
+        var labels = new[] { "X", "Y", "旋转（°）", "X 缩放", "Y 缩放", "斜切", "锚点 X", "锚点 Y" };
         for (int i = 0; i < labels.Length; i++) right.Children.Add(Field(labels[i], _values[i]));
-        right.Children.Add(Field("RGBA hex", _colour));
+        right.Children.Add(Field("RGBA（十六进制）", _colour));
         right.Children.Add(_visible); right.Children.Add(_drawEnabled); right.Children.Add(_linear);
         Add(right, "设置当前关键帧", SetKey);
         Add(right, "删除当前关键帧", DeleteKey);
@@ -283,7 +283,7 @@ public sealed partial class SpriteAuthoringWindow : Window
     private void Run(System.Action a)
     {
         try { Stop(); a(); }
-        catch (Exception ex) { _status.Text = ex.Message; MessageBox.Show(this, ex.Message, "Animation Studio", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        catch (Exception ex) { _status.Text = ex.Message; MessageBox.Show(this, ex.Message, "BILE Studio", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
     private static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
     private void SetPreviewRange(int start, int end)
@@ -310,7 +310,7 @@ public sealed partial class SpriteAuthoringWindow : Window
 
     private void Stop() { _timer.Stop(); _play.Content = "播放"; }
     private bool CanReplace() => _atlas is null || _project.Serialize() == _savedJson ||
-        MessageBox.Show(this, "Discard unsaved authoring changes?", "Unsaved project", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
+        MessageBox.Show(this, "确定放弃尚未保存的修改？", "工程未保存", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
     private string? Choose(string filter, string title)
     {
         var d = new OpenFileDialog { Filter = filter, Title = title, CheckFileExists = true };
@@ -326,12 +326,12 @@ public sealed partial class SpriteAuthoringWindow : Window
         byte[] xml = SpriteTimelineResearchInput.ReadBoundedFile(p.AtlasXml, SpriteTimelineResearchInput.AtlasXmlByteLimit),
             png = SpriteTimelineResearchInput.ReadBoundedFile(p.AtlasPng, SpriteTimelineResearchInput.PngByteLimit);
         var xh = SpriteTimelineResearchInput.Hash(xml); var ph = SpriteTimelineResearchInput.Hash(png);
-        if (verify) Need(xh == p.AtlasXmlSha256 && ph == p.AtlasPngSha256, "Atlas source hashes do not match the project.");
+        if (verify) Need(xh == p.AtlasXmlSha256 && ph == p.AtlasPngSha256, "图集源文件的哈希与工程记录不一致。");
         var (atlas, w, h) = SpriteTimelineResearchInput.ReadAtlas(xml, png, System.IO.Path.GetFileName(p.AtlasPng));
         // Use the same strict static RGBA8 decoder as shared core validation.
         // No second platform decoder receives unchecked source bytes.
         var pixels = SpriteTimelineResearchInput.DecodeSprite("atlas", png);
-        Need(pixels.Width == w && pixels.Height == h, "Atlas dimensions changed.");
+        Need(pixels.Width == w && pixels.Height == h, "图集尺寸已变化。");
         var texture = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, pixels.Bgra32, checked(w * 4));
         texture.Freeze();
         if (!verify && p.Actions.Count == 1 && p.Actions[0].Layers.Count == 0)
@@ -362,17 +362,17 @@ public sealed partial class SpriteAuthoringWindow : Window
     private void NewAtlas()
     {
         if (!CanReplace()) return;
-        var xml = Choose("Atlas XML (*.xml)|*.xml", "Select atlas XML"); if (xml is null) return;
-        var png = Choose("PNG (*.png)|*.png", "Select atlas texture"); if (png is null) return;
+        var xml = Choose("图集 XML (*.xml)|*.xml", "选择图集 XML"); if (xml is null) return;
+        var png = Choose("PNG (*.png)|*.png", "选择图集纹理"); if (png is null) return;
         var p = new SpriteTimelineAuthoringProject { AtlasXml = xml, AtlasPng = png, Actions = [new()] };
         LoadAtlas(p, false); Activate(p);
     }
     private void PackAtlas()
     {
         if (!CanReplace()) return;
-        var d = new OpenFileDialog { Filter = "PNG (*.png)|*.png", Title = "Select independent sprite images", Multiselect = true };
+        var d = new OpenFileDialog { Filter = "PNG (*.png)|*.png", Title = "选择独立精灵图片", Multiselect = true };
         if (d.ShowDialog(this) != true) return;
-        var path = Target("Atlas PNG (*.png)|*.png", ".png"); if (path is null) return;
+        var path = Target("图集 PNG (*.png)|*.png", ".png"); if (path is null) return;
         var xml = System.IO.Path.ChangeExtension(path, ".xml");
         SpriteAtlasPacker.Pack(d.FileNames, path, xml);
         var p = new SpriteTimelineAuthoringProject { AtlasXml = xml, AtlasPng = path, Actions = [new()] };
@@ -381,12 +381,12 @@ public sealed partial class SpriteAuthoringWindow : Window
     private void ExtendAtlas()
     {
         _ = Plan();
-        var d = new OpenFileDialog { Filter = "PNG (*.png)|*.png", Title = "Select sprites to add or replace by name", Multiselect = true };
+        var d = new OpenFileDialog { Filter = "PNG (*.png)|*.png", Title = "选择要按名称添加或替换的精灵", Multiselect = true };
         if (d.ShowDialog(this) != true) return;
         bool replace = d.FileNames.Any(f => _atlas!.FramesByName.ContainsKey(System.IO.Path.GetFileNameWithoutExtension(f) + ".png"));
-        if (replace && MessageBox.Show(this, "Replace existing sprite names in a new atlas? Original assets are preserved.", "Repack",
+        if (replace && MessageBox.Show(this, "要在新图集中替换同名精灵吗？原始资源保持不变。", "重新打包图集",
             MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-        string? png = Target("New atlas PNG (*.png)|*.png", ".png"); if (png is null) return;
+        string? png = Target("新图集 PNG (*.png)|*.png", ".png"); if (png is null) return;
         string xml = System.IO.Path.ChangeExtension(png, ".xml");
         var oldAtlas = _atlasChoices.ToDictionary(x => x.Name, x => x.Preview, StringComparer.Ordinal);
         SpriteAtlasPacker.Pack(d.FileNames, png, xml, oldAtlas, replace);
@@ -395,63 +395,63 @@ public sealed partial class SpriteAuthoringWindow : Window
         p.AtlasXml = xml; p.AtlasPng = png;
         LoadAtlas(p, false);
         _project = p; _history.Clear(); Refresh();
-        _status.Text = "New atlas saved; existing action/key identities preserved. Atlas changes start a new undo history.";
+        _status.Text = "已保存新图集，原动作和关键帧标识保留。图集改动会重新开始撤销记录。";
     }
     private void CoreAtlasEdit()
     {
         bool existing = _atlas is not null;
         if (existing) _ = Plan();
-        var d = new OpenFileDialog { Filter = "RGBA8 PNG (*.png)|*.png", Title = "Select static RGBA8 sprites", Multiselect = true };
+        var d = new OpenFileDialog { Filter = "RGBA8 PNG (*.png)|*.png", Title = "选择静态 RGBA8 精灵", Multiselect = true };
         if (d.ShowDialog(this) != true) return;
         bool replace = existing && d.FileNames.Any(f => _atlas!.FramesByName.ContainsKey(System.IO.Path.GetFileNameWithoutExtension(f) + ".png"));
-        if (replace && MessageBox.Show(this, "Replace matching sprite names in a new independent atlas?", "Repack",
+        if (replace && MessageBox.Show(this, "要在新的独立图集中替换同名精灵吗？", "重新打包图集",
             MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-        var parent = new OpenFolderDialog { Title = "Select parent for a new independent atlas project" };
+        var parent = new OpenFolderDialog { Title = "选择新建独立图集工程的上级目录" };
         if (parent.ShowDialog(this) != true) return;
         string target = System.IO.Path.Combine(parent.FolderName, "atlas-project-" + Guid.NewGuid().ToString("N")[..12]);
         string path = SpriteAtlasAuthoring.CreateOrRepack(existing ? _project : null, d.FileNames, replace, target);
         var p = SpriteAuthoringService.Open(path);
         LoadAtlas(p, true); Activate(p, path, SpriteTimelineResearchInput.Hash(File.ReadAllBytes(path)));
-        _status.Text = "Shared core atlas project saved independently; original inputs preserved. New history.";
+        _status.Text = "已独立保存 Core 图集工程，保留原始输入，并重新开始撤销记录。";
     }
     private void RelinkAtlas()
     {
-        if (_atlas is null) throw new InvalidOperationException("Open a project first.");
+        if (_atlas is null) throw new InvalidOperationException("请先打开工程。");
         var p = SpriteTimelineAuthoringProject.Deserialize(_project.Serialize());
         if (!SelectAtlasFiles(p)) return;
         LoadAtlas(p, true); _project = p; _history.Clear(); Refresh();
-        _status.Text = "Atlas relinked with matching hashes.";
+        _status.Text = "图集已重新关联，哈希匹配。";
     }
     private bool SelectAtlasFiles(SpriteTimelineAuthoringProject p)
     {
-        string? xml = Choose("Atlas XML (*.xml)|*.xml", "Locate hash-matched atlas XML"); if (xml is null) return false;
-        string? png = Choose("PNG (*.png)|*.png", "Locate hash-matched atlas PNG"); if (png is null) return false;
+        string? xml = Choose("图集 XML (*.xml)|*.xml", "定位哈希匹配的图集 XML"); if (xml is null) return false;
+        string? png = Choose("PNG (*.png)|*.png", "定位哈希匹配的图集 PNG"); if (png is null) return false;
         p.AtlasXml = xml; p.AtlasPng = png; return true;
     }
     private void PackProject()
     {
         _ = Plan();
-        var path = Target("Portable project (*.wc4anim.zip)|*.wc4anim.zip", ".wc4anim.zip");
+        var path = Target("可移植工程 (*.wc4anim.zip)|*.wc4anim.zip", ".wc4anim.zip");
         if (path is null) return;
         PackProjectTo(path);
     }
     private string PackProjectTo(string path)
     {
         var hash = SpritePortableProject.Export(_project, path);
-        _status.Text = "Portable project SHA-256: " + hash;
+        _status.Text = "可移植工程 SHA-256：" + hash;
         return hash;
     }
     private void UnpackProject()
     {
         if (!CanReplace()) return;
-        var archive = Choose("Portable project (*.wc4anim.zip)|*.wc4anim.zip", "Open portable project");
+        var archive = Choose("可移植工程 (*.wc4anim.zip)|*.wc4anim.zip", "打开可移植工程");
         if (archive is null) return;
-        Need(archive.EndsWith(".wc4anim.zip", StringComparison.OrdinalIgnoreCase), "Select a portable project archive.");
+        Need(archive.EndsWith(".wc4anim.zip", StringComparison.OrdinalIgnoreCase), "请选择可移植工程压缩包。");
         var parent = new Microsoft.Win32.OpenFolderDialog { Title = "选择解包位置（将新建独立工程目录）" };
         if (parent.ShowDialog(this) != true) return;
         string stem = System.IO.Path.GetFileName(archive)[..^".wc4anim.zip".Length];
         string folder = System.IO.Path.Combine(parent.FolderName, stem + "-project");
-        Need(!Directory.Exists(folder) && !File.Exists(folder), "Project folder already exists. Select another parent directory.");
+        Need(!Directory.Exists(folder) && !File.Exists(folder), "工程目录已存在，请另选上级目录。");
         UnpackProjectFrom(archive, folder);
     }
     private void UnpackProjectFrom(string archive, string folder)
@@ -459,12 +459,12 @@ public sealed partial class SpriteAuthoringWindow : Window
         var path = SpritePortableProject.Extract(archive, folder);
         var p = SpriteAuthoringService.Open(path);
         LoadAtlas(p, true); Activate(p, path, SpriteTimelineResearchInput.Hash(File.ReadAllBytes(path)));
-        _status.Text = "Extracted portable project: " + path;
+        _status.Text = "已解包可移植工程：" + path;
     }
     private void OpenProject()
     {
         if (!CanReplace()) return;
-        string? path = Choose("Authoring project (*.wc4anim.json)|*.wc4anim.json", "打开工程"); if (path is null) return;
+        string? path = Choose("动画制作工程 (*.wc4anim.json)|*.wc4anim.json", "打开工程"); if (path is null) return;
         byte[] bytes = SpriteTimelineResearchInput.ReadBoundedFile(path, SpriteTimelineResearchInput.ProjectByteLimit);
         var p = SpriteTimelineAuthoringProject.Deserialize(new UTF8Encoding(false, true).GetString(bytes));
         bool relink = !File.Exists(p.AtlasXml) || !File.Exists(p.AtlasPng);
@@ -474,9 +474,9 @@ public sealed partial class SpriteAuthoringWindow : Window
     }
     private void ImportPlan()
     {
-        if (_atlas is null) throw new InvalidOperationException("Load the matching atlas first.");
+        if (_atlas is null) throw new InvalidOperationException("请先加载匹配的图集。");
         if (!CanReplace()) return;
-        string? path = Choose("Research plan (*.json)|*.json", "Import a research plan"); if (path is null) return;
+        string? path = Choose("研究计划 (*.json)|*.json", "导入研究计划"); if (path is null) return;
         var plan = SpriteTimelineResearchInput.ReadPlan(
             SpriteTimelineResearchInput.ReadBoundedFile(path, SpriteTimelineResearchInput.ProjectByteLimit),
             SpriteTimelineResearchInput.ReadBoundedFile(_project.AtlasXml, SpriteTimelineResearchInput.AtlasXmlByteLimit),
@@ -485,20 +485,20 @@ public sealed partial class SpriteAuthoringWindow : Window
         var p = SpriteTimelineAuthoringProject.Deserialize(_project.Serialize());
         p.Actions = SpriteTimelineAuthoringProject.FromResearchPlan(plan);
         p.Validate(_atlas); Activate(p);
-        _status.Text = "Imported flat draw slots. Native structure is not preserved; original input is unchanged.";
+        _status.Text = "已导入平铺的绘制槽位。未保留原生层级结构；原始输入保持不变。";
     }
     private void ImportBile()
     {
-        if (_atlas is null) throw new InvalidOperationException("Load matching atlas first.");
+        if (_atlas is null) throw new InvalidOperationException("请先加载匹配的图集。");
         if (!CanReplace()) return;
-        var path = Choose("BILE (*.bin)|*.bin", "Read external BILE"); if (path is null) return;
+        var path = Choose("BILE (*.bin)|*.bin", "读取外部 BILE"); if (path is null) return;
         var doc = new BileRawImageReader().Read(File.ReadAllBytes(path), path).SemanticDocument;
-        Need(doc.FramesPerSecond == 24, "Only 24 FPS BILE import is currently qualified.");
+        Need(doc.FramesPerSecond == 24, "目前仅支持导入 24 FPS 的 BILE。");
         var choices = doc.Clips.Where(c => !c.IsStaticImage).Select(c => c.Name).ToArray();
         var list = new ListBox { ItemsSource = choices, SelectionMode = SelectionMode.Extended };
-        var dialog = new Window { Owner = this, Title = "Choose clips to flatten into editable sprite layers", Width = 520, Height = 500,
+        var dialog = new Window { Owner = this, Title = "选择要展开成可编辑精灵图层的动作", Width = 520, Height = 500,
             WindowStartupLocation = WindowStartupLocation.CenterOwner };
-        var panel = new DockPanel(); var ok = new Button { Content = "Import selected", IsDefault = true };
+        var panel = new DockPanel(); var ok = new Button { Content = "导入所选动作", IsDefault = true };
         ok.Click += (_, _) => { if (list.SelectedItems.Count > 0) dialog.DialogResult = true; };
         DockPanel.SetDock(ok, Dock.Bottom); panel.Children.Add(ok); panel.Children.Add(list); dialog.Content = panel;
         if (dialog.ShowDialog() != true) return;
@@ -506,14 +506,14 @@ public sealed partial class SpriteAuthoringWindow : Window
         var p = SpriteTimelineAuthoringProject.Deserialize(_project.Serialize());
         p.Actions = SpriteTimelineAuthoringProject.FromResearchPlan(new(_atlas, _width, _height, actions));
         p.Validate(_atlas); Activate(p);
-        _status.Text = "Imported recovered draw streams into flat editable slots; not a lossless structural edit.";
+        _status.Text = "已将恢复的绘制序列导入平铺的可编辑槽位，并非无损结构编辑。";
     }
     private static List<ResearchSpriteAction> ReadBileActions(BileDocument doc, TextureAtlas atlas, IEnumerable<string> names) =>
         SpriteAuthoringService.ReadBileActions(doc, atlas, names);
     private void SaveProject(bool asNew)
     {
-        Need(_atlas is not null, "Load an atlas first."); _project.Validate(_atlas!);
-        string? path = asNew || _projectPath is null ? Target("Authoring project (*.wc4anim.json)|*.wc4anim.json", ".wc4anim.json") : _projectPath;
+        Need(_atlas is not null, "请先加载图集。"); _project.Validate(_atlas!);
+        string? path = asNew || _projectPath is null ? Target("动画制作工程 (*.wc4anim.json)|*.wc4anim.json", ".wc4anim.json") : _projectPath;
         if (path is null) return;
         SaveProjectTo(path, asNew);
     }
@@ -523,7 +523,7 @@ public sealed partial class SpriteAuthoringWindow : Window
             System.IO.Path.GetFullPath(path) == System.IO.Path.GetFullPath(_projectPath) ? _savedHash : null;
         string hash = SpriteAuthoringService.Save(_project, path, expected);
         _projectPath = path; _savedHash = hash; _savedJson = _project.Serialize();
-        _status.Text = "Saved authoring project " + path;
+        _status.Text = "已保存动画工程：" + path;
     }
     private static void WriteNew(string path, byte[] data)
     {
@@ -536,10 +536,10 @@ public sealed partial class SpriteAuthoringWindow : Window
         using var report = System.Text.Json.JsonDocument.Parse(SpriteAuthoringService.PreflightJson(_project));
         var root = report.RootElement;
         var lines = root.GetProperty("actions").EnumerateArray().Select(a =>
-            $"{a.GetProperty("name").GetString()}: {a.GetProperty("frames").GetInt32()} frames, {a.GetProperty("draws").GetInt32()} draws, {a.GetProperty("emptyFrames").GetInt32()} empty frames");
-        var text = "Authoring validation passed. Native compatibility Unknown.\n\n" + string.Join("\n", lines);
-        _status.Text = $"Valid plan: {root.GetProperty("actions").GetArrayLength()} actions; native compatibility Unknown.";
-        var dialog = new Window { Title = "Project preflight", Owner = this, Width = 650, Height = 420,
+            $"{a.GetProperty("name").GetString()}: {a.GetProperty("frames").GetInt32()} 帧，{a.GetProperty("draws").GetInt32()} 条绘制命令，{a.GetProperty("emptyFrames").GetInt32()} 个空帧");
+        var text = "动画工程验证通过。原生兼容性未知。\n\n" + string.Join("\n", lines);
+        _status.Text = $"计划通过验证：{root.GetProperty("actions").GetArrayLength()} 个动作；原生兼容性未知。";
+        var dialog = new Window { Title = "工程预检", Owner = this, Width = 650, Height = 420,
             Content = new TextBox { Text = text, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } };
         dialog.ShowDialog();
     }
@@ -556,55 +556,55 @@ public sealed partial class SpriteAuthoringWindow : Window
 
     private void ExportPlan()
     {
-        var p = Plan(); var path = Target("Research plan (*.json)|*.json", ".json"); if (path is null) return;
-        Need(path.EndsWith(".json", StringComparison.OrdinalIgnoreCase), "Use .json.");
+        var p = Plan(); var path = Target("研究计划 (*.json)|*.json", ".json"); if (path is null) return;
+        Need(path.EndsWith(".json", StringComparison.OrdinalIgnoreCase), "请使用 .json 扩展名。");
         ExportPlanTo(p, path);
-        _status.Text = "Research plan exported. No native binary written.";
+        _status.Text = "已导出研究计划，未写入原生 BILE。";
     }
     private void ExportPlanTo(ResearchSpriteTimeline p, string path) => SpriteAuthoringService.ExportPlan(_project, path);
     private void ExportDonorProfile()
     {
-        var donor = Choose("Exact qualified donor (*.bin)|*.bin", "Select exact qualified donor"); if (donor is null) return;
-        var path = Target("External donor profile (*.json)|*.json", ".json"); if (path is null) return;
-        if (MessageBox.Show(this, "Extract an external original-derived qualified profile? Keep it private; it is not a generic format or native qualification.",
-            "Research profile", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-        _status.Text = "External profile exported: " + SpriteAuthoringService.ExportDonorProfile(donor, path);
+        var donor = Choose("经验证的精确源模板 (*.bin)|*.bin", "选择已验证的精确源模板"); if (donor is null) return;
+        var path = Target("外部模板配置 (*.json)|*.json", ".json"); if (path is null) return;
+        if (MessageBox.Show(this, "要从原始资源提取外部模板配置吗？请勿公开分发；它不代表通用格式或原生兼容性验证。",
+            "研究模板配置", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        _status.Text = "已导出外部模板配置：" + SpriteAuthoringService.ExportDonorProfile(donor, path);
     }
     private void ExportBile()
     {
-        var p = Plan(); var donor = Choose("Qualified donor BIN or profile JSON (*.bin;*.json)|*.bin;*.json", "Select exact qualified external 1.31 donor or extracted profile"); if (donor is null) return;
-        var path = Target("New research BILE (*.bin)|*.bin", ".bin"); if (path is null) return;
-        Need(path.EndsWith(".bin", StringComparison.OrdinalIgnoreCase) && !File.Exists(path), "Choose a new .bin target.");
-        if (MessageBox.Show(this, "Export experimental donor-backed BILE? This is not original-game validated.", "Research export",
+        var p = Plan(); var donor = Choose("已验证的模板 BIN 或配置 JSON (*.bin;*.json)|*.bin;*.json", "选择已验证的精确 1.31 外部模板或已提取的配置"); if (donor is null) return;
+        var path = Target("新建实验性 BILE (*.bin)|*.bin", ".bin"); if (path is null) return;
+        Need(path.EndsWith(".bin", StringComparison.OrdinalIgnoreCase) && !File.Exists(path), "请选择一个新的 .bin 输出文件。");
+        if (MessageBox.Show(this, "要基于模板导出实验性 BILE 吗？此输出未经原版游戏验证。", "实验性导出",
             MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
         var hash = ExportBileTo(p, donor, path);
-        _status.Text = "Experimental BILE exported: " + hash;
+        _status.Text = "已导出实验性 BILE：" + hash;
     }
     private string ExportBileTo(ResearchSpriteTimeline p, string donor, string path) =>
         SpriteAuthoringService.ExportBile(_project, donor, path);
     private void VerifyBundle()
     {
-        var path = Choose("Research bundle (*.zip)|*.zip", "Select existing research resource bundle");
+        var path = Choose("研究资源包 (*.zip)|*.zip", "选择已有研究资源包");
         if (path is null) return;
         string report = SpriteAuthoringService.VerifyBundle(path);
-        _status.Text = "Bundle integrity passed; native compatibility Unknown.";
-        MessageBox.Show(this, report, "Bundle integrity", MessageBoxButton.OK, MessageBoxImage.Information);
+        _status.Text = "资源包完整性验证通过；原生兼容性未知。";
+        MessageBox.Show(this, report, "资源包完整性", MessageBoxButton.OK, MessageBoxImage.Information);
     }
     private void ExportBundle()
     {
-        var p = Plan(); string? donor = Choose("Qualified donor BIN or profile JSON (*.bin;*.json)|*.bin;*.json", "Select exact qualified external donor or extracted profile"); if (donor is null) return;
-        string? path = Target("Research resource ZIP (*.zip)|*.zip", ".zip"); if (path is null) return;
-        if (MessageBox.Show(this, "Export PNG, XML, BILE and plan as a research resource bundle? No game integration is performed.",
-            "Research bundle", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        var p = Plan(); string? donor = Choose("已验证的模板 BIN 或配置 JSON (*.bin;*.json)|*.bin;*.json", "选择已验证的精确外部模板或已提取的配置"); if (donor is null) return;
+        string? path = Target("研究资源 ZIP (*.zip)|*.zip", ".zip"); if (path is null) return;
+        if (MessageBox.Show(this, "要将 PNG、XML、BILE 和计划导出为研究资源包吗？此操作不会集成到游戏。",
+            "研究资源包", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
         string hash = ExportBundleTo(p, donor, path);
         _ = SpriteAuthoringService.VerifyBundle(path);
-        _status.Text = "Resource ZIP integrity passed (native Unknown): " + hash;
+        _status.Text = "资源 ZIP 完整性验证通过（原生兼容性未知）：" + hash;
     }
     private string ExportBundleTo(ResearchSpriteTimeline p, string donor, string path) =>
         SpriteAuthoringService.ExportBundle(_project, donor, path);
     private void Change(System.Action edit)
     {
-        Need(_atlas is not null, "Load an atlas first.");
+        Need(_atlas is not null, "请先加载图集。");
         var old = _project.Serialize();
         try { edit(); _project.Validate(_atlas!); }
         catch { _project = SpriteTimelineAuthoringProject.Deserialize(old); Refresh(); throw; }
@@ -666,10 +666,10 @@ public sealed partial class SpriteAuthoringWindow : Window
     {
         float V(int i) => float.Parse(_values[i].Text, NumberStyles.Float, CultureInfo.InvariantCulture);
         string hex = _colour.Text.Trim().TrimStart('#');
-        Need(hex.Length == 8 && uint.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out _), "Enter 8 hexadecimal RGBA digits.");
+        Need(hex.Length == 8 && uint.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out _), "请输入 8 位十六进制 RGBA。");
         uint rgba = uint.Parse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
         uint packed = (rgba >> 24) | ((rgba >> 8) & 0xff00) | ((rgba << 8) & 0xff0000) | (rgba << 24);
-        return new(_sprite.SelectedItem as string ?? throw new InvalidDataException("Choose a sprite."), V(0), V(1), V(2), V(3), V(4),
+        return new(_sprite.SelectedItem as string ?? throw new InvalidDataException("请选择一个精灵。"), V(0), V(1), V(2), V(3), V(4),
             packed, _visible.IsChecked == true, V(5),
             Layer is { } layer ? SpriteTimelineAuthoringProject.PoseAt(layer, _frame)?.ImportedBasis : null, V(6), V(7), _drawEnabled.IsChecked == true);
     }
@@ -702,12 +702,12 @@ public sealed partial class SpriteAuthoringWindow : Window
         int start = _selectedKeys.Min(k => k.Frame);
         _keyClipboard = _selectedKeys.Select(k => (k.Layer, a.Layers.Single(l => l.Id == k.Layer).Keys.Single(key => key.Frame == k.Frame) with { Frame = k.Frame - start })).ToList();
         _clipboardAction = a.Name;
-        _status.Text = $"Copied {_keyClipboard.Count} keys; paste at playhead.";
+        _status.Text = $"已复制 {_keyClipboard.Count} 个关键帧，请在播放头位置粘贴。";
     }
     private void PasteSelectedKeys()
     {
         if (Action is not { } a || _keyClipboard is null) return;
-        Stop(); Need(_clipboardAction == a.Name, "Paste into the original action.");
+        Stop(); Need(_clipboardAction == a.Name, "请粘贴到原动作。");
         Change(() => SpriteEditCommands.PasteKeys(a, _keyClipboard, _frame));
         _selectedKeys.Clear(); RenderTimeline();
     }
@@ -742,7 +742,7 @@ public sealed partial class SpriteAuthoringWindow : Window
         _action = Math.Clamp(_action, 0, Math.Max(0, _project.Actions.Count - 1));
         _actions.ItemsSource = _project.Actions.Select(a => a.Name).ToArray();
         _actions.SelectedIndex = _project.Actions.Count == 0 ? -1 : _action;
-        _atlasLabel.Text = _atlas is null ? "No atlas" : $"{_width}×{_height}, {_atlas.Frames.Length} sprites";
+        _atlasLabel.Text = _atlas is null ? "未加载图集" : $"{_width}×{_height}，{_atlas.Frames.Length} 个精灵";
         var names = _atlas?.Frames.Select(f => f.Name[..^4]).ToArray() ?? [];
         string? selectedSprite = _sprites.SelectedValue as string;
         if (!ReferenceEquals(_sprites.ItemsSource, _atlasChoices))
@@ -773,7 +773,7 @@ public sealed partial class SpriteAuthoringWindow : Window
         if (Layer is { } l && Action is { } a)
         {
             _layerName.Text = l.Name;
-            var parents = new[] { new ParentItem(null, "(none)") }.Concat(a.Layers.Where(x => x.Id != l.Id).Select(x => new ParentItem(x.Id, x.Name))).ToArray();
+            var parents = new[] { new ParentItem(null, "（无）") }.Concat(a.Layers.Where(x => x.Id != l.Id).Select(x => new ParentItem(x.Id, x.Name))).ToArray();
             _parent.ItemsSource = parents; _parent.SelectedItem = parents.FirstOrDefault(x => x.Id == l.ParentId);
             var p = SpriteTimelineAuthoringProject.PoseAt(l, _frame) ?? l.Keys[0].Pose with { Visible = false };
             _sprite.SelectedItem = p.Sprite;
@@ -858,13 +858,13 @@ public sealed partial class SpriteAuthoringWindow : Window
                 double radius = 48;
                 _preview.Children.Add(new Line { X1 = x, X2 = x + radius, Y1 = y, Y2 = y, Stroke = Brushes.Gold, IsHitTestVisible = false });
                 _preview.Children.Add(new Line { X1 = x, X2 = x, Y1 = y, Y2 = y - radius, Stroke = Brushes.Gold, IsHitTestVisible = false });
-                var scaleHandle = new Rectangle { Width = 12, Height = 12, Stroke = Brushes.Gold, Fill = Brushes.DarkOrange, Tag = (selected.Id, 2), ToolTip = "Scale around anchor" };
-                var rotateHandle = new Ellipse { Width = 12, Height = 12, Stroke = Brushes.Gold, Fill = Brushes.DarkOrange, Tag = (selected.Id, 1), ToolTip = "Rotate around anchor" };
+                var scaleHandle = new Rectangle { Width = 12, Height = 12, Stroke = Brushes.Gold, Fill = Brushes.DarkOrange, Tag = (selected.Id, 2), ToolTip = "绕锚点缩放" };
+                var rotateHandle = new Ellipse { Width = 12, Height = 12, Stroke = Brushes.Gold, Fill = Brushes.DarkOrange, Tag = (selected.Id, 1), ToolTip = "绕锚点旋转" };
                 Canvas.SetLeft(scaleHandle, x + radius - 6); Canvas.SetTop(scaleHandle, y - 6); _preview.Children.Add(scaleHandle);
                 Canvas.SetLeft(rotateHandle, x - 6); Canvas.SetTop(rotateHandle, y - radius - 6); _preview.Children.Add(rotateHandle);
             }
         }
-        catch (Exception ex) { _status.Text = "Preview: " + ex.Message; }
+        catch (Exception ex) { _status.Text = "预览：" + ex.Message; }
     }
     private const double TimelineLabelWidth = 125, Cell = 12, Row = 25;
     private void RenderTimeline()
@@ -948,7 +948,7 @@ public sealed partial class SpriteAuthoringWindow : Window
         {
             _dragParent = SpriteTimelineAuthoringProject.WorldTransform(a, parent, _frame);
         }
-        if (Math.Abs(_dragParent.Determinant) < 1e-8) { _status.Text = "Cannot drag through a singular parent transform."; return; }
+        if (Math.Abs(_dragParent.Determinant) < 1e-8) { _status.Text = "父层变换不可逆，无法拖动。"; return; }
         _drag = true; _dragChanged = false; _dragStart = e.GetPosition(_preview); _dragPose = pose;
         _dragMode = handleMode ?? (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) ? 1 : Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 2 : 0);
         var centre = _dragParent.Transform(pose.X, pose.Y);

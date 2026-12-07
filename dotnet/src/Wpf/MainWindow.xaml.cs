@@ -37,7 +37,7 @@ public partial class MainWindow : Window
     {
         OpenFolderDialog dialog = new()
         {
-            Title = "Select an Animation Studio project directory",
+            Title = "选择 BILE Studio 工程目录",
             Multiselect = false,
         };
         if (dialog.ShowDialog(this) == true)
@@ -50,8 +50,8 @@ public partial class MainWindow : Window
     {
         OpenFileDialog dialog = new()
         {
-            Title = "Select the external source BILE",
-            Filter = "BILE binary (*.bin)|*.bin|All files (*.*)|*.*",
+            Title = "选择外部源 BILE",
+            Filter = "BILE 文件 (*.bin)|*.bin|所有文件 (*.*)|*.*",
             CheckFileExists = true,
         };
         if (dialog.ShowDialog(this) == true)
@@ -64,8 +64,8 @@ public partial class MainWindow : Window
     {
         SaveFileDialog dialog = new()
         {
-            Title = "Choose a new Existing-BILE output path",
-            Filter = "BILE binary (*.bin)|*.bin|All files (*.*)|*.*",
+            Title = "为现有 BILE 候选选择新的输出路径",
+            Filter = "BILE 文件 (*.bin)|*.bin|所有文件 (*.*)|*.*",
             AddExtension = true,
             DefaultExt = ".bin",
             OverwritePrompt = true,
@@ -85,10 +85,10 @@ public partial class MainWindow : Window
 
         try
         {
-            string sourcePath = RequireText(SourcePathBox, "Select an external source BILE first.");
+            string sourcePath = RequireText(SourcePathBox, "请先选择外部源 BILE。");
             OpenFolderDialog dialog = new()
             {
-                Title = "Select the parent folder for the new Animation Studio project",
+                Title = "选择新工程的上级目录",
                 Multiselect = false,
             };
             if (dialog.ShowDialog(this) != true)
@@ -98,16 +98,16 @@ public partial class MainWindow : Window
 
             string projectName = Path.GetFileNameWithoutExtension(sourcePath) + ".wc4anim";
             string projectDirectory = Path.Combine(dialog.FolderName, projectName);
-            SetBusy(true, "Importing reference-only project…");
+            SetBusy(true, "正在导入工程（仅建立引用）…");
             BileProjectImportResult result = await Task.Run(() =>
                 new BileProjectImportService().Import(sourcePath, projectDirectory));
             ProjectDirectoryBox.Text = result.ProjectDirectory;
             await OpenCurrentProjectAsync();
-            StatusText.Text = $"Imported {Path.GetFileName(result.SourcePath)} without copying original payload.";
+            StatusText.Text = $"已导入 {Path.GetFileName(result.SourcePath)}，未复制原始资源。";
         }
         catch (Exception exception) when (IsUserFacing(exception))
         {
-            ShowError("Project import failed", exception);
+            ShowError("工程导入失败", exception);
         }
         finally
         {
@@ -124,12 +124,12 @@ public partial class MainWindow : Window
 
         try
         {
-            SetBusy(true, "Opening project and validating all source identities…");
+            SetBusy(true, "正在打开工程并验证源文件身份…");
             await OpenCurrentProjectAsync();
         }
         catch (Exception exception) when (IsUserFacing(exception))
         {
-            ShowError("Project open failed", exception);
+            ShowError("打开工程失败", exception);
         }
         finally
         {
@@ -139,12 +139,12 @@ public partial class MainWindow : Window
 
     private async Task OpenCurrentProjectAsync(int? restoreClipIndex = null)
     {
-        string projectDirectory = RequireText(ProjectDirectoryBox, "Select a project directory.");
-        string sourcePath = RequireText(SourcePathBox, "Select the hash-matched external source BILE.");
+        string projectDirectory = RequireText(ProjectDirectoryBox, "请选择工程目录。");
+        string sourcePath = RequireText(SourcePathBox, "请选择哈希匹配的外部源 BILE。");
         ExistingBileEditorSession session = await Task.Run(() =>
             new ExistingBileEditorSessionService().Open(projectDirectory, sourcePath));
         ApplySession(session, restoreClipIndex);
-        StatusText.Text = "Project opened; source, identity index and edit set validated.";
+        StatusText.Text = "已打开工程；已验证源文件、身份索引和编辑记录。";
     }
 
     private void ApplySession(ExistingBileEditorSession session, int? restoreClipIndex)
@@ -161,8 +161,8 @@ public partial class MainWindow : Window
         OperationsGrid.ItemsSource = snapshot.Operations.Select(operation => new OperationRow(operation)).ToArray();
         StatsText.Text =
             $"v{snapshot.Version} • {snapshot.FramesPerSecond:R} FPS • " +
-            $"clips {snapshot.ClipCount:N0} • layers {snapshot.LayerCount:N0} • " +
-            $"segments {snapshot.KeySegmentCount:N0} • elements {snapshot.ElementCount:N0}";
+            $"动作 {snapshot.ClipCount:N0} · 图层 {snapshot.LayerCount:N0} • " +
+            $"关键片段 {snapshot.KeySegmentCount:N0} · 元素 {snapshot.ElementCount:N0}";
         BuildResultBox.Clear();
         EditableFieldsGrid.ItemsSource = null;
         _selectedField = null;
@@ -202,11 +202,11 @@ public partial class MainWindow : Window
 
         ExistingBileEditorSection section = row.Model;
         SelectionDetailsText.Text =
-            $"SECTION {section.Name}\n" +
-            $"offset=0x{section.Offset:X} size={section.Size} header={section.HeaderSize}\n" +
-            $"count={section.Count} recordSize={section.RecordSize?.ToString() ?? "string pool"}\n" +
-            $"payload=0x{section.PayloadOffset:X}+{section.PayloadSize}\n" +
-            $"rawHeader=0x{section.RawHeaderValue:X8}";
+            $"区段 {section.Name}\n" +
+            $"偏移=0x{section.Offset:X} 大小={section.Size} 头部={section.HeaderSize}\n" +
+            $"数量={section.Count} 记录大小={section.RecordSize?.ToString() ?? "字符串池"}\n" +
+            $"数据区=0x{section.PayloadOffset:X}+{section.PayloadSize}\n" +
+            $"头部原值=0x{section.RawHeaderValue:X8}";
     }
 
     private void ClipsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -219,10 +219,10 @@ public partial class MainWindow : Window
         _selectedClip = row.Model;
         ExistingBileEditorClip clip = row.Model;
         SelectionDetailsText.Text =
-            $"CLIP [{clip.Index}] {clip.Name}\n" +
-            $"kind={(clip.IsStaticImage ? "Static" : "Hierarchical")} frames={clip.FrameCount} layers={clip.LayerCount}\n" +
-            $"segments={clip.TotalKeySegmentCount} children={clip.TotalChildReferenceCount} atlasIndex={clip.AtlasImageIndex}\n" +
-            $"localOffset=({clip.LocalOffsetX:R}, {clip.LocalOffsetY:R}) fileOffset=0x{clip.FileOffset:X}\n" +
+            $"动作片段 [{clip.Index}] {clip.Name}\n" +
+            $"类型={(clip.IsStaticImage ? "静态" : "分层")} 帧数={clip.FrameCount} 图层={clip.LayerCount}\n" +
+            $"片段={clip.TotalKeySegmentCount} 子引用={clip.TotalChildReferenceCount} 图集索引={clip.AtlasImageIndex}\n" +
+            $"局部偏移=({clip.LocalOffsetX:R}, {clip.LocalOffsetY:R}) 文件偏移=0x{clip.FileOffset:X}\n" +
             $"raw10=0x{clip.Raw10:X8} raw14=0x{clip.Raw14:X8} raw30=0x{clip.Raw30:X8} raw34=0x{clip.Raw34:X8}";
         TimelineGrid.ItemsSource = _session.GetTimeline(clip.Index);
         FrameSlider.Maximum = Math.Max(0, clip.FrameCount - 1);
@@ -243,8 +243,8 @@ public partial class MainWindow : Window
     {
         int frame = (int)Math.Round(FrameSlider.Value);
         FramePositionText.Text = _selectedClip is null
-            ? "No clip"
-            : $"Frame {frame} / {_selectedClip.FrameCount - 1}";
+            ? "未选择动作片段"
+            : $"第 {frame} / {_selectedClip.FrameCount - 1} 帧";
     }
 
     private void PreviewFrame_Click(object sender, RoutedEventArgs e) => PreviewSelectedFrame();
@@ -264,15 +264,15 @@ public partial class MainWindow : Window
             DrawCommandsGrid.ItemsSource = sample.DrawCommands.Select(command => new DrawRow(command)).ToArray();
             DiagnosticsGrid.ItemsSource = sample.Diagnostics;
             FrameSummaryBox.Text =
-                $"clip={_selectedClip.Name}\r\n" +
-                $"frame={sample.State.CurrentFrame}/{sample.State.FrameCount - 1}\r\n" +
-                $"fps={sample.State.FramesPerSecond:R} active={sample.State.IsActive} mode={sample.State.Mode}\r\n" +
-                $"parts={sample.Parts.Length} draws={sample.DrawCommands.Length} diagnostics={sample.Diagnostics.Length}\r\n" +
-                "Preview uses the recovered player and a synthetic atlas; it is a state/canonical preview, not original texture rendering.";
+                $"动作={_selectedClip.Name}\r\n" +
+                $"帧={sample.State.CurrentFrame}/{sample.State.FrameCount - 1}\r\n" +
+                $"fps={sample.State.FramesPerSecond:R} 生效={sample.State.IsActive} 模式={sample.State.Mode}\r\n" +
+                $"部件={sample.Parts.Length} 绘制命令={sample.DrawCommands.Length} 诊断={sample.Diagnostics.Length}\r\n" +
+                "预览使用重建播放器和合成图集，仅用于查看帧状态，不代表原版纹理渲染。";
         }
         catch (Exception exception) when (IsUserFacing(exception))
         {
-            ShowError("Frame preview failed", exception);
+            ShowError("帧预览失败", exception);
         }
     }
 
@@ -288,23 +288,23 @@ public partial class MainWindow : Window
     {
         if (_session is null)
         {
-            ShowMessage("Open a project before loading fields.");
+            ShowMessage("请先打开工程，再加载字段。");
             return;
         }
 
         try
         {
             string section = EditSectionCombo.SelectedItem?.ToString()
-                             ?? throw new InvalidDataException("Select an editable section.");
-            int recordIndex = ParseInt32(RecordIndexBox.Text, "record index");
+                             ?? throw new InvalidDataException("请选择可编辑的区段。");
+            int recordIndex = ParseInt32(RecordIndexBox.Text, "记录索引");
             EditableFieldsGrid.ItemsSource = _session.GetEditableFields(section, recordIndex)
                 .Select(field => new EditableFieldRow(field))
                 .ToArray();
-            StatusText.Text = $"Loaded Conditional fields for {section}[{recordIndex}].";
+            StatusText.Text = $"已加载 {section}[{recordIndex}] 的受限字段。";
         }
         catch (Exception exception) when (IsUserFacing(exception))
         {
-            ShowError("Field load failed", exception);
+            ShowError("字段加载失败", exception);
         }
     }
 
@@ -332,7 +332,7 @@ public partial class MainWindow : Window
 
         if (_session is null || _selectedField is null)
         {
-            ShowMessage("Open a project and select an editable field first.");
+            ShowMessage("请先打开工程并选择一个可编辑字段。");
             return;
         }
 
@@ -352,11 +352,11 @@ public partial class MainWindow : Window
                         : null));
             await OpenCurrentProjectAsync(restoreClipIndex);
             StatusText.Text =
-                $"Added {result.Operation.OperationId}; operation remains Conditional and requires original validation.";
+                $"已添加 {result.Operation.OperationId}；它仍是受限操作，需要原版游戏验证。";
         }
         catch (Exception exception) when (IsUserFacing(exception))
         {
-            ShowError("Edit planning failed", exception);
+            ShowError("添加编辑操作失败", exception);
         }
         finally
         {
@@ -373,31 +373,31 @@ public partial class MainWindow : Window
 
         if (_session is null)
         {
-            ShowMessage("Open a modified project before building.");
+            ShowMessage("请先打开含修改记录的工程。");
             return;
         }
 
         try
         {
-            string outputPath = RequireText(OutputPathBox, "Choose a new output path.");
-            SetBusy(true, "Building Existing-BILE overlay and running final gates…");
+            string outputPath = RequireText(OutputPathBox, "请选择新的输出路径。");
+            SetBusy(true, "正在应用编辑记录并执行最终校验…");
             ExistingBileOverlayBuildResult result = await Task.Run(() =>
                 _session.BuildExisting(outputPath));
             BuildResultBox.Text =
-                $"Input SHA-256:  {result.InputSha256}\r\n" +
-                $"Output SHA-256: {result.OutputSha256}\r\n" +
-                $"Operations: {result.OperationCount}\r\n" +
-                $"Changed bytes: {result.ActualChangedOffsets.Length}\r\n" +
-                $"Changed-byte union: {result.ChangedByteUnionMatches}\r\n" +
-                $"Structural validation: {result.StructuralValidationSucceeded}\r\n" +
-                $"Recovered player effect: {result.RecoveredPlayerEffect}\r\n" +
-                $"Output state: {result.OutputValidationState}\r\n" +
-                $"Original-game validation required: {result.RequiresOriginalGameValidation}";
-            StatusText.Text = "RepositoryValidated Existing-BILE output published.";
+                $"输入 SHA-256：{result.InputSha256}\r\n" +
+                $"输出 SHA-256：{result.OutputSha256}\r\n" +
+                $"操作数：{result.OperationCount}\r\n" +
+                $"修改字节数：{result.ActualChangedOffsets.Length}\r\n" +
+                $"实际改动位置与预期一致：{result.ChangedByteUnionMatches}\r\n" +
+                $"结构校验：{result.StructuralValidationSucceeded}\r\n" +
+                $"重建播放器效果：{result.RecoveredPlayerEffect}\r\n" +
+                $"输出状态：{result.OutputValidationState}\r\n" +
+                $"仍需原版游戏验证：{result.RequiresOriginalGameValidation}";
+            StatusText.Text = "已生成候选 BILE（RepositoryValidated，仓库校验通过）。";
         }
         catch (Exception exception) when (IsUserFacing(exception))
         {
-            ShowError("Existing-BILE build failed", exception);
+            ShowError("生成候选 BILE 失败", exception);
         }
         finally
         {
@@ -427,7 +427,7 @@ public partial class MainWindow : Window
     {
         if (!int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
         {
-            throw new InvalidDataException($"{fieldName} must be a signed decimal integer.");
+            throw new InvalidDataException($"{fieldName}须为带符号的十进制整数。");
         }
 
         return value;
@@ -441,21 +441,21 @@ public partial class MainWindow : Window
         {
             if (!uint.TryParse(value[2..], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out parsed))
             {
-                throw new InvalidDataException("Raw value is not valid hexadecimal.");
+                throw new InvalidDataException("原值不是有效的十六进制数。");
             }
         }
         else if (value.StartsWith("-", StringComparison.Ordinal))
         {
             if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int signed))
             {
-                throw new InvalidDataException("Raw value is not a valid signed integer.");
+                throw new InvalidDataException("原值不是有效的有符号整数。");
             }
 
             parsed = unchecked((uint)signed);
         }
         else if (!uint.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed))
         {
-            throw new InvalidDataException("Raw value is not a valid unsigned integer.");
+            throw new InvalidDataException("原值不是有效的无符号整数。");
         }
 
         uint maximum = width switch
@@ -463,11 +463,11 @@ public partial class MainWindow : Window
             1 => byte.MaxValue,
             2 => ushort.MaxValue,
             4 => uint.MaxValue,
-            _ => throw new InvalidDataException("Unsupported field width."),
+            _ => throw new InvalidDataException("不支持此字段宽度。"),
         };
         if (parsed > maximum)
         {
-            throw new InvalidDataException($"Raw value does not fit in {width} bytes.");
+            throw new InvalidDataException($"原值超出 {width} 字节的可表示范围。");
         }
 
         return parsed;
@@ -491,13 +491,13 @@ public partial class MainWindow : Window
         public string OffsetHex => $"0x{Model.Offset:X}";
         public int Size => Model.Size;
         public uint Count => Model.Count;
-        public string RecordSize => Model.RecordSize?.ToString(CultureInfo.InvariantCulture) ?? "pool";
+        public string RecordSize => Model.RecordSize?.ToString(CultureInfo.InvariantCulture) ?? "字符串池";
     }
 
     private sealed record ClipRow(ExistingBileEditorClip Model)
     {
         public string DisplayName =>
-            $"[{Model.Index}] {Model.Name}  ({(Model.IsStaticImage ? "static" : $"{Model.FrameCount}f/{Model.LayerCount}L")})";
+            $"[{Model.Index}] {Model.Name}  ({(Model.IsStaticImage ? "静态" : $"{Model.FrameCount} 帧/{Model.LayerCount} 层")})";
     }
 
     private sealed record OperationRow(AnimationStudioProjectEditOperation Model)
