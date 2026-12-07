@@ -4,13 +4,6 @@
 
 > [BILE Studio v0.1.0-rc.2](https://github.com/hellow0rld-lyh/BILE-Studio/releases/tag/v0.1.0-rc.2) 提供 Windows 预览包与 SHA-256 校验文件。包内包含 .NET 程序集与完整源码，PySide6 依赖按 `START-HERE.md` 安装。
 
-> **Legacy Workbench baseline：** [v0.1.0-rc.1（旧版 MIT 公开预发布）](https://github.com/hellow0rld-lyh/EasyTech-BILE-PySide6-Desktop/releases/tag/v0.1.0-rc.1)
-> BILE Studio 当前源码采用 GPL-3.0-only。随附旧版 MIT 通知。
-
-[Legacy Workbench Windows x64 download](https://github.com/hellow0rld-lyh/EasyTech-BILE-PySide6-Desktop/releases/download/v0.1.0-rc.1/BILEWorkbench-Windows-x64.zip) · [SHA-256 校验文件](https://github.com/hellow0rld-lyh/EasyTech-BILE-PySide6-Desktop/releases/download/v0.1.0-rc.1/BILEWorkbench-Windows-x64.zip.sha256) · [Legacy Releases](https://github.com/hellow0rld-lyh/EasyTech-BILE-PySide6-Desktop/releases)
-
-> 上方下载对应旧版 MIT 预发布。桌面交互及目标游戏兼容性需要独立验收。请先使用副本和实验文件，不要把唯一原始资源作为编辑目标。
-
 ## 能做什么
 
 | 模块 | 当前能力 | 边界 |
@@ -29,19 +22,16 @@
 
 ## 下载与安装
 
-1. 从 legacy [v0.1.0-rc.1 Release](https://github.com/hellow0rld-lyh/EasyTech-BILE-PySide6-Desktop/releases/tag/v0.1.0-rc.1) 下载 ZIP 和 .sha256 文件。
-2. 校验 ZIP 的 SHA-256。
-3. 将 ZIP **完整解压**到一个目录。
-4. 运行解压目录中的 BILEWorkbench.exe。
-
-这是 PyInstaller one-folder 便携包，不是安装程序。不要把 EXE 单独移动出来；Qt 和应用资源位于同一目录。当前构建未签名，Windows SmartScreen 或杀毒软件可能显示未知发布者提示。项目不提供自动更新器。
+1. 从本仓库的 [BILE Studio v0.1.0-rc.2 发布页](https://github.com/hellow0rld-lyh/BILE-Studio/releases/tag/v0.1.0-rc.2) 下载 [Windows x64 预览包](https://github.com/hellow0rld-lyh/BILE-Studio/releases/download/v0.1.0-rc.2/BILEStudio-Windows-x64-preview.zip) 和 [.sha256 校验文件](https://github.com/hellow0rld-lyh/BILE-Studio/releases/download/v0.1.0-rc.2/BILEStudio-Windows-x64-preview.zip.sha256)。
+2. 校验 ZIP，再完整解压。
+3. 按包内的 `START-HERE.md` 启动 WPF、CLI 或 PySide6 前端。WPF 需要 .NET 8 Desktop Runtime；PySide6 需要 Python 及依赖。**这是未签名的预览包，不是免依赖的便携 EXE。** 人工桌面和游戏内验收尚未完成。
 
 PowerShell 校验示例：
 
-    Get-FileHash .\BILEWorkbench-Windows-x64.zip -Algorithm SHA256
-    Get-Content .\BILEWorkbench-Windows-x64.zip.sha256
+    Get-FileHash .\BILEStudio-Windows-x64-preview.zip -Algorithm SHA256
+    Get-Content .\BILEStudio-Windows-x64-preview.zip.sha256
 
-比较两处输出的哈希值；一致后再解压运行。
+比较两处的哈希值。
 
 ## 第一次打开资源
 
@@ -110,6 +100,10 @@ Windows 打包：
 - **AI 与场景提案：** [AI 动画中转格式](docs/AI_动画中转格式使用说明.md)、[AI Motion DSL 只读契约](docs/AI_Motion_DSL_只读提案契约_v1.md)、[Scene Interchange](docs/BILE_Scene_Interchange_v1_只读场景契约.md)。
 - **Spine 与跨游戏：** [Spine 静态工作区说明](docs/Spine_新引擎静态工作区技术说明.md)、[跨游戏兼容性报告](docs/跨游戏BILE兼容性报告.md)、[跨代资源格式边界](docs/跨代资源格式边界报告.md)。
 - **项目规则：** [产品治理](PRODUCT_GOVERNANCE.md)、[来源与许可证记录](docs/PROVENANCE.md)、[发布流程](RELEASE_PROCESS.md)、[变更日志](CHANGELOG.md)。
+
+## 与旧版 Workbench 的关系
+
+[BILE Workbench 旧项目](https://github.com/hellow0rld-lyh/EasyTech-BILE-PySide6-Desktop) 是独立仓库，保留自己的 MIT 源码、版本和发布。BILE Studio 复用了部分前端代码并保留其历史和许可通知，但有自己的源码、构建和发布；安装 BILE Studio 不需要下载旧版 Workbench。
 
 ## 项目边界与许可
 
