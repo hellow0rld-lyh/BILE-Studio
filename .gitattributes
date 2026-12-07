@@ -4,3 +4,4 @@
 *.md text eol=lf
 *.ps1 text eol=crlf
 LICENSE text eol=lf whitespace=-blank-at-eof
+LICENSES/MIT.txt text eol=lf

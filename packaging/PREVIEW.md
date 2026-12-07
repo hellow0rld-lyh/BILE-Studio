@@ -20,7 +20,7 @@ directory. Pip installs the dependencies from its configured upstream index.
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install .\Source
+.\.venv\Scripts\python.exe -m pip install -e .\Source
 .\.venv\Scripts\bile-workbench.exe
 ```
 

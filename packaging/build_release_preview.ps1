@@ -69,7 +69,10 @@ try {
     $Instructions = Get-Content -LiteralPath "packaging/PREVIEW.md" -Raw
     $Instructions.Replace("SOURCE_COMMIT_PLACEHOLDER", $Commit) |
         Set-Content -LiteralPath (Join-Path $Bundle "START-HERE.md") -Encoding utf8
-    Copy-Item -LiteralPath @("LICENSE","LICENSES") -Destination $Bundle -Recurse
+    Copy-Item -LiteralPath @(
+        (Join-Path $Bundle "Source/LICENSE"),
+        (Join-Path $Bundle "Source/LICENSES")
+    ) -Destination $Bundle -Recurse
 
     $StageZip = Join-Path $Stage "$Name.zip"
     Add-Type -AssemblyName System.IO.Compression.FileSystem

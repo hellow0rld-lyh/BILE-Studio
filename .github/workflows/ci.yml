@@ -108,7 +108,13 @@ jobs:
         run: |
           $Preview = Join-Path $env:RUNNER_TEMP "BILEStudio-preview"
           Expand-Archive -LiteralPath dist/BILEStudio-Windows-x64-preview.zip -DestinationPath $Preview
-          $env:WC4_ANIMATION_TEST_CLI = Join-Path $Preview "BILEStudio-Windows-x64-preview/Cli/WC4.AnimationStudio.Cli.dll"
+          $Bundle = Join-Path $Preview "BILEStudio-Windows-x64-preview"
+          $Source = Join-Path $Bundle "Source"
+          python -m pip install --no-deps -e $Source
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from pathlib import Path; import bile_workbench; from bile_workbench.theme_plugins import ThemePluginLoader; root = Path(bile_workbench.__file__).resolve().parents[2]; [ThemePluginLoader.load(root / 'plugins' / name) for name in ('anime-claude-girl', 'anime-openai-girl')]"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:WC4_ANIMATION_TEST_CLI = Join-Path $Bundle "Cli/WC4.AnimationStudio.Cli.dll"
           python -m unittest discover -s tests -p test_core_bridge.py
       - name: Upload Windows preview
         uses: actions/upload-artifact@v4
